@@ -163,7 +163,10 @@ const EJEMPLO = {
     "alta-E":{nombre:"Tribuna alta este",precio:35000,color:"#22c55e",venta:true,ocup:15},
     "alta-S":{nombre:"Tribuna alta sur",precio:40000,color:"#14b8a6",venta:true,ocup:20},
     "alta-N":{nombre:"Tribuna alta norte",precio:20000,color:"#64748b",venta:false,ocup:0},
-    "campo-platea":{nombre:"Platea campo",precio:58000,color:"#f97316",venta:true,ocup:25}}};
+    "campo-platea":{nombre:"Platea campo",precio:58000,color:"#f97316",venta:true,ocup:25},
+    "palcos":{nombre:"Palco",precio:420000,color:"#f59e0b",venta:true,ocup:20}}};
+EJEMPLO.campo.palcoPersonas = 6;   // personas por palco (SUPUESTO); el precio es por palco entero
+ZONAS.splice(7, 0, ["palcos","Palcos de planta baja (precio por palco entero)"]);
 EJEMPLO.campo.plateaFilas = 5; EJEMPLO.campo.plateaPorFila = 20;
 EJEMPLO.campo.anguloBaja = 20; EJEMPLO.campo.anguloAlta = 30;     // diagonal muerta de vision desde los bordes de la boca del escenario (SUPUESTO)   // platea chica al fondo del campo cuando el campo es de pie (SUPUESTO)
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -386,6 +389,23 @@ const marker = new THREE.Group();
   const body = new THREE.Mesh(new THREE.CylinderGeometry(.2, .24, 1.25, 16), mm); body.position.y = .62;
   const head = new THREE.Mesh(new THREE.SphereGeometry(.16, 16, 12), mm); head.position.y = 1.45;
   marker.add(body, head); marker.scale.setScalar(1.6); marker.visible = false; scene.add(marker); }
+// palcos de planta baja (6 por costado, del modelo v37): se venden enteros. Coordenadas de la web (z = -y del modelo).
+const PALCOS = [];
+{ const W = [[-17.5,-13.31],[-12.86,-6.81],[-4.57,-0.31],[0.14,4.4],[6.64,12.69],[13.14,17.43]], E = [[-18.42,-13.97],[-13.62,-7.42],[-5.09,-0.64],[-0.29,4.16],[6.5,12.75],[13.1,17.5]];
+  for(const [lado, xs, ys] of [["O", [-16.92, -14.51], W], ["E", [15.88, 17.93], E]]){
+    ys.map(([a, b]) => ({z0: -b, z1: -a})).sort((p, q) => p.z0 - q.z0).forEach((zz, k) =>
+      PALCOS.push({id: lado + (k + 1), lado, x0: xs[0], x1: xs[1], z0: zz.z0, z1: zz.z1, y: 2.87, z: "palcos", p: [(xs[0] + xs[1]) / 2, 2.87 + .45, (zz.z0 + zz.z1) / 2]}));
+  } }
+let palcoSel = -1;
+const palcoGrp = new THREE.Group(); scene.add(palcoGrp);
+PALCOS.forEach((pc, i) => {
+  const w = pc.x1 - pc.x0 - .1, d = pc.z1 - pc.z0 - .1;
+  // placa de color apenas arriba de la losa que techa los palcos (+3,70), asi se ve desde arriba
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, .12, d), new THREE.MeshBasicMaterial({color: 0xf59e0b, transparent: true, opacity: .85}));
+  m.position.set((pc.x0 + pc.x1) / 2, 3.95, (pc.z0 + pc.z1) / 2); m.userData.palco = i;
+  const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({color: 0xffffff})); m.add(e);
+  pc.mesh = m; palcoGrp.add(m);
+});
 function setSpot(s){ spot = s; marker.visible = !!s; if(s) marker.position.set(s.p[0], s.p[1] - .45, s.p[2]); }
 const tileMat = new THREE.MeshStandardMaterial({roughness: .7});
 // la tronera de las cabeceras (vomitorio central): en el modelo falta la losa entre el pasillo y el pasaje -> se tapa a +6,58
@@ -430,7 +450,8 @@ function rebuild(){
     pie.position.set((cz.x[0] + cz.x[1]) / 2, cz.y + .03, (za + zb) / 2); scene.add(pie);
   }
   $("bModo").textContent = sillas ? "Campo con sillas" : "Campo de pie";
-  selected = -1; genSel = null; setSpot(null); showTicket(); list(); ledDraw(performance.now());
+  PALCOS.forEach(pc => { const sc = CFG.sectores.palcos; pc.motivo = vision(pc); pc.venta = !!(sc && sc.venta) && !pc.motivo; pc.occ = !pc.venta || hash("palco-" + pc.id) * 100 < (sc ? sc.ocup : 0); pc.score = score(pc.p, "palcos"); });
+  selected = -1; genSel = null; palcoSel = -1; setSpot(null); showTicket(); list(); ledDraw(performance.now());
 }
 function paint(){
   if(!mesh) return;
@@ -448,6 +469,9 @@ function paint(){
     tiles.setColorAt(i, c);
   });
   if(tiles.instanceColor) tiles.instanceColor.needsUpdate = true;
+  PALCOS.forEach((pc, i) => { const sc = CFG.sectores.palcos, mt = pc.mesh.material;
+    if(i === palcoSel) mt.color.set(0xffffff); else if(!pc.venta) mt.color.set(0x1c191a); else if(pc.occ || inCart("palco-" + pc.id)) mt.color.set(0x3a3537);
+    else mt.color.set(focus && focus !== "palcos" ? dim(sc.color) : sc.color); pc.mesh.visible = LEVEL === "baja"; });
   if(pie) pie.material.color.set(genSel === "campo-pie" ? new THREE.Color(CFG.sectores["campo-pie"].color).lerp(W, .4) : CFG.sectores["campo-pie"].color);
 }
 function dim(hex){ return new THREE.Color(hex).lerp(new THREE.Color(0x0c0a0b), .65); }
@@ -468,8 +492,8 @@ controls.touches = {ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN};
 function topView(lvl){   // arriba, mirando derecho para abajo, con el escenario arriba de la pantalla
   const cz = DATA ? DATA.cancha : {x: [-11, 11], z: [-20, 20]};
   const cx = (cz.x[0] + cz.x[1]) / 2, czc = (cz.z[0] + cz.z[1]) / 2;
-  const Lx = (cz.x[1] - cz.x[0]) + (lvl === "alta" ? 30 : 11), Lz = (cz.z[1] - cz.z[0]) + (lvl === "alta" ? 26 : 14);
-  const t = Math.tan(cam.fov * Math.PI / 360), H = Math.max(Lz / 2 / t, Lx / 2 / (t * cam.aspect)) * 1.04 + (lvl === "alta" ? 6 : 0);
+  const Lx = (cz.x[1] - cz.x[0]) + 30, Lz = (cz.z[1] - cz.z[0]) + 26;   // mismo tamaño en planta baja y alta
+  const t = Math.tan(cam.fov * Math.PI / 360), H = Math.max(Lz / 2 / t, Lx / 2 / (t * cam.aspect)) * 1.04 + 6;
   return {pos: new THREE.Vector3(cx, H, czc + .01), tgt: new THREE.Vector3(cx, 0, czc)};
 }
 { const v = topView("baja"); cam.position.copy(v.pos); controls.target.copy(v.tgt); }
@@ -509,7 +533,7 @@ function step(now){
   const inSeat = !!(seatView || (fly && fly.seat));
   const cut = LEVEL === "baja" && !inSeat;                               // planta baja vista de arriba: sin el anillo de arriba ni lo de afuera
   CLIP.constant = cut ? 4.2 : 1e6;
-  CLIPS[1].constant = CLIPS[2].constant = cut ? 16.6 : 1e6; CLIPS[3].constant = CLIPS[4].constant = cut ? 25.2 : 1e6;
+  CLIPS[1].constant = CLIPS[2].constant = cut ? 18.2 : 1e6; CLIPS[3].constant = CLIPS[4].constant = cut ? 25.2 : 1e6;
   if(tiles) tiles.visible = LEVEL === "alta" || inSeat;
   marker.visible = !!spot && !seatView;
   lights(now);
@@ -541,6 +565,7 @@ function focusSector(z){
   focus = z; paint();
   let c;
   if(z === "campo-pie" && pie) c = pie.position.clone();
+  else if(z === "palcos") c = centroid(PALCOS);
   else { const ps = (isGen(z) ? TILES : SEATS).filter(s => s.z === z && s.venta); if(!ps.length) return; c = centroid(ps); }
   flyTo(new THREE.Vector3(c.x, c.y + 30, c.z + .01), c, false);
 }
@@ -551,10 +576,11 @@ let down = null;
 function pick(ev){
   const r = renderer.domElement.getBoundingClientRect();
   ptr.set((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(ptr, cam);
-  const objs = LEVEL === "alta" ? [tiles] : [mesh, pie].filter(Boolean);
+  const objs = LEVEL === "alta" ? [tiles] : [mesh, pie, ...palcoGrp.children].filter(Boolean);
   const h = ray.intersectObjects(objs, false)[0];
   if(!h) return null;
   if(h.object === pie) return {gen: "campo-pie", point: h.point};
+  if(h.object.userData.palco !== undefined) return {palco: h.object.userData.palco};
   if(h.object === tiles){ const t = TILES[h.instanceId]; return t.venta ? {gen: t.z, t} : {tile: t}; }
   return {i: h.instanceId};
 }
@@ -566,21 +592,25 @@ renderer.domElement.addEventListener("pointermove", e => {
   const h = pick(e);
   if(h && h.i !== undefined){ const s = SEATS[h.i], sc = CFG.sectores[s.z];
     tipAt(e, sc.nombre + " · Fila " + s.f + " · Asiento " + s.n + (s.motivo ? " · " + s.motivo : !sc.venta ? " · no se vende" : s.occ ? " · vendida" : " · " + money(sc.precio))); }
+  else if(h && h.palco !== undefined){ const pc = PALCOS[h.palco], sc = CFG.sectores.palcos;
+    tipAt(e, sc.nombre + " " + pc.id + " · " + (pc.motivo || (!pc.venta ? "no se vende" : pc.occ ? "vendido" : money(sc.precio) + " (" + CFG.campo.palcoPersonas + " personas)"))); }
   else if(h && h.gen){ const sc = CFG.sectores[h.gen]; tipAt(e, sc.nombre + " · por orden de llegada · " + money(sc.precio)); }
   else if(h && h.tile){ const sc = CFG.sectores[h.tile.z]; tipAt(e, sc.nombre + " · " + (h.tile.motivo || "no se vende")); }
   else $("tip").style.display = "none";
-  renderer.domElement.style.cursor = h && (h.gen || h.i !== undefined) ? "pointer" : "";
+  renderer.domElement.style.cursor = h && (h.gen || h.i !== undefined || h.palco !== undefined) ? "pointer" : "";
 });
 renderer.domElement.addEventListener("pointerup", e => {
   if(!down) return; const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6; down = null;
   if(moved || fly || seatView) return;
   const h = pick(e); if(!h) return;
+  if(h.palco !== undefined){ if(!PALCOS[h.palco].venta) return; selected = -1; genSel = null; setSpot(null); palcoSel = h.palco; $("tUp").hidden = true; paint(); showTicket(); return; }
+  palcoSel = -1;
   if(h.gen){ selected = -1; genSel = h.gen; $("tUp").hidden = true;
     setSpot(h.t ? {z: h.gen, p: h.t.p, t: h.t} : {z: "campo-pie", p: [h.point.x, pieRect.y + .45, h.point.z]});   // donde te parás
     paint(); showTicket(); return; }
   if(h.i === undefined) return;
   const s = SEATS[h.i]; if(!s.venta) return;
-  genSel = null; setSpot(null); selected = h.i; $("tUp").hidden = true; paint(); showTicket();
+  genSel = null; palcoSel = -1; setSpot(null); selected = h.i; $("tUp").hidden = true; paint(); showTicket();
 });
 
 // ------------------------------------------------------------------ panel: sectores, talon, compra
@@ -589,7 +619,8 @@ function genAvail(z){
   const sc = CFG.sectores[z], cap = z === "campo-pie" ? CFG.campo.capacidadPie : TILES.filter(t => t.z === z && t.venta).length;
   return [Math.max(0, Math.round(cap * (1 - sc.ocup / 100)) - CART.filter(c => c.z === z).length), cap];
 }
-function avail(z){ if(isGen(z)) return genAvail(z); const ps = SEATS.filter(s => s.z === z && !s.motivo); return [ps.filter(s => !s.occ && !inCart(s.id)).length, ps.length]; }
+function avail(z){ if(isGen(z)) return genAvail(z);
+  if(z === "palcos"){ const ps = PALCOS.filter(p => !p.motivo); return [ps.filter(p => !p.occ && !inCart("palco-" + p.id)).length, ps.length]; } const ps = SEATS.filter(s => s.z === z && !s.motivo); return [ps.filter(s => !s.occ && !inCart(s.id)).length, ps.length]; }
 function list(){
   const zs = ZONAS.map(z => z[0]).filter(z => CFG.sectores[z] && CFG.sectores[z].venta && levelOf(z) === LEVEL)
     .filter(z => (z === "campo-pie" || z === "campo-platea") ? CFG.campo.modo === "pie" : z.startsWith("campo") ? CFG.campo.modo === "sillas" : true);
@@ -612,6 +643,11 @@ function showTicket(){
     tk.hidden = false; $("tSec").textContent = sc.nombre; $("tFila").textContent = "—"; $("tAsi").textContent = "Libre"; $("tPre").textContent = money(sc.precio);
     $("tOcc").hidden = false; $("tOcc").textContent = a > 0 ? "Entrada general por orden de llegada. Tocá en el mapa dónde te gustaría pararte y mirá la vista; desde ahí te podés correr." : "No quedan lugares en este sector."; $("bAdd").disabled = a <= 0; $("bAdd").textContent = "Agregar";
     tk.scrollIntoView({block:"nearest", behavior:"smooth"}); return; }
+  if(palcoSel >= 0){ const pc = PALCOS[palcoSel], sc = CFG.sectores.palcos, taken = pc.occ || inCart("palco-" + pc.id);
+    tk.hidden = false; $("tSec").textContent = sc.nombre + " " + pc.id + (pc.lado === "O" ? " · oeste" : " · este"); $("tFila").textContent = "—";
+    $("tAsi").textContent = CFG.campo.palcoPersonas + " pers."; $("tPre").textContent = money(sc.precio);
+    $("tOcc").hidden = false; $("tOcc").textContent = pc.occ ? "Este palco ya está vendido." : "Se vende el palco entero, para " + CFG.campo.palcoPersonas + " personas.";
+    $("bAdd").disabled = taken; $("bAdd").textContent = inCart("palco-" + pc.id) ? "Ya agregado" : "Agregar"; tk.scrollIntoView({block:"nearest", behavior:"smooth"}); return; }
   if(selected < 0){ tk.hidden = true; return; }
   const s = SEATS[selected], sc = CFG.sectores[s.z];
   tk.hidden = false; $("tSec").textContent = sc.nombre; $("tFila").textContent = s.f; $("tAsi").textContent = s.n; $("tPre").textContent = money(sc.precio);
@@ -631,26 +667,29 @@ function renderCart(){
   $("total").textContent = CART.length ? money(CART.reduce((t, c) => t + c.precio, 0)) : "—";
 }
 $("bAdd").addEventListener("click", () => {
-  if(genSel){ const sc = CFG.sectores[genSel]; if(genAvail(genSel)[0] <= 0) return; CART.push({id: "gen-" + genSel + "-" + Date.now(), z: genSel, label: sc.nombre + " · por orden de llegada", precio: sc.precio}); }
+  if(palcoSel >= 0){ const pc = PALCOS[palcoSel], sc = CFG.sectores.palcos; if(pc.occ || inCart("palco-" + pc.id)) return;
+    CART.push({id: "palco-" + pc.id, z: "palcos", label: sc.nombre + " " + pc.id + " (" + CFG.campo.palcoPersonas + " personas)", precio: sc.precio}); }
+  else if(genSel){ const sc = CFG.sectores[genSel]; if(genAvail(genSel)[0] <= 0) return; CART.push({id: "gen-" + genSel + "-" + Date.now(), z: genSel, label: sc.nombre + " · por orden de llegada", precio: sc.precio}); }
   else if(selected >= 0){ const s = SEATS[selected], sc = CFG.sectores[s.z]; if(s.occ || inCart(s.id)) return;
     CART.push({id: s.id, z: s.z, label: sc.nombre + " · Fila " + s.f + " · Asiento " + s.n, precio: sc.precio}); }
   renderCart(); paint(); list(); showTicket(); $("buyMsg").textContent = "Demostración: no se cobra ni se reserva nada.";
 });
 $("bVer").addEventListener("click", () => {
+  if(palcoSel >= 0){ viewFrom(PALCOS[palcoSel]); return; }
   if(genSel){ if(!spot){ const g = genPoint(genSel); if(g) setSpot(g.t ? g : {z: g.z, p: g.p, t: g.f ? g : null}); } if(spot) viewFrom(spot); return; }
   if(selected >= 0) viewFrom(SEATS[selected]);
 });
 // mejorar: el lugar libre con mejor vista que el elegido (al menos un poco mejor), el mas barato de esos; a igual precio, el de mejor vista
 $("bUp").addEventListener("click", () => {
-  const cur = genSel ? (spot || genPoint(genSel)) : selected >= 0 ? SEATS[selected] : null; if(!cur) return;
+  const cur = palcoSel >= 0 ? PALCOS[palcoSel] : genSel ? (spot || genPoint(genSel)) : selected >= 0 ? SEATS[selected] : null; if(!cur) return;
   const curScore = score(cur.p, cur.z), curPrice = CFG.sectores[cur.z].precio;
   const cands = SEATS.filter((s, i) => i !== selected && s.venta && !s.occ && !inCart(s.id) && s.score >= curScore + 4);
   const note = $("tUp"); note.hidden = false;
   if(!cands.length){ note.textContent = "Ya elegiste uno de los mejores lugares que quedan libres."; return; }
   cands.sort((a, b) => (CFG.sectores[a.z].precio - CFG.sectores[b.z].precio) || (b.score - a.score));
   const best = cands[0], sc = CFG.sectores[best.z], diff = sc.precio - curPrice;
-  const antes = genSel ? CFG.sectores[genSel].nombre + " (general)" : CFG.sectores[cur.z].nombre + ", fila " + cur.f + ", asiento " + cur.n;
-  genSel = null; setSpot(null); selected = SEATS.indexOf(best);
+  const antes = palcoSel >= 0 ? CFG.sectores.palcos.nombre + " " + cur.id : genSel ? CFG.sectores[genSel].nombre + " (general)" : CFG.sectores[cur.z].nombre + ", fila " + cur.f + ", asiento " + cur.n;
+  genSel = null; palcoSel = -1; setSpot(null); selected = SEATS.indexOf(best);
   if(levelOf(best.z) !== LEVEL) setLevel(levelOf(best.z), false);
   paint(); showTicket();
   note.hidden = false;
@@ -697,7 +736,7 @@ const FS = [["nombre","Nombre del show","text"],["gira","Gira o subtítulo","tex
 const FC = [["filas","Filas de sillas","number",1,60,1],["porFila","Sillas por fila","number",2,80,1],["filasVip","Filas VIP (las primeras)","number",0,60,1],
   ["distEscenario","Distancia al escenario (m)","number",1,15,.1],["sepFila","Separación entre filas (m)","number",.7,2,.05],["sepAsiento","Ancho de cada silla (m)","number",.45,1,.01],
   ["pasillo","Pasillo central (m)","number",0,6,.1],["capacidadPie","Capacidad de pie (personas)","number",0,10000,10],
-  ["anguloBaja","Ángulo muerto de visión, platea baja y campo (°)","number",0,80,1],["anguloAlta","Ángulo muerto de visión, tribuna alta (°)","number",0,80,1]];
+  ["anguloBaja","Ángulo muerto de visión, platea baja y campo (°)","number",0,80,1],["anguloAlta","Ángulo muerto de visión, tribuna alta (°)","number",0,80,1],["palcoPersonas","Personas por palco","number",1,20,1]];
 function inp(lbl, type, val, on, a){ const l = document.createElement("label"); l.textContent = lbl; const i = document.createElement("input"); i.type = type; i.value = val;
   if(a){ i.min = a[0]; i.max = a[1]; i.step = a[2]; } i.disabled = !canEdit; i.addEventListener("input", () => { on(i); dirty = true; $("saveSt").textContent = "Hay cambios sin guardar."; }); l.append(i); return l; }
 function fillForm(){
