@@ -493,7 +493,7 @@ requestAnimationFrame(step);
 function setLevel(lvl, move = true){
   LEVEL = lvl; $("bBaja").setAttribute("aria-pressed", String(lvl === "baja")); $("bAlta").setAttribute("aria-pressed", String(lvl === "alta"));
   $("lvlNote").textContent = lvl === "baja" ? "Planta baja: platea que rodea la cancha y el campo. Tocá un sector o una butaca."
-    : "Planta alta: tribunas de entrada general, sin butacas numeradas. Tocá una tribuna.";
+    : "Planta alta: entrada general, sin butacas numeradas. Comprás la entrada y te ubicás por orden de llegada. Tocá una tribuna.";
   focus = null; paint(); list();
   if(move){ const v = topView(lvl); flyTo(v.pos, v.tgt, false); }
 }
@@ -539,7 +539,7 @@ renderer.domElement.addEventListener("pointermove", e => {
   const h = pick(e);
   if(h && h.i !== undefined){ const s = SEATS[h.i], sc = CFG.sectores[s.z];
     tipAt(e, sc.nombre + " · Fila " + s.f + " · Asiento " + s.n + (s.motivo ? " · " + s.motivo : !sc.venta ? " · no se vende" : s.occ ? " · vendida" : " · " + money(sc.precio))); }
-  else if(h && h.gen){ const sc = CFG.sectores[h.gen]; tipAt(e, sc.nombre + " · entrada general · " + money(sc.precio)); }
+  else if(h && h.gen){ const sc = CFG.sectores[h.gen]; tipAt(e, sc.nombre + " · por orden de llegada · " + money(sc.precio)); }
   else if(h && h.tile){ const sc = CFG.sectores[h.tile.z]; tipAt(e, sc.nombre + " · " + (h.tile.motivo || "no se vende")); }
   else $("tip").style.display = "none";
   renderer.domElement.style.cursor = h && (h.gen || h.i !== undefined) ? "pointer" : "";
@@ -569,7 +569,7 @@ function list(){
     const sc = CFG.sectores[z], b = document.createElement("button"); b.type = "button"; b.className = "sec";
     b.setAttribute("aria-pressed", String(focus === z));
     const dot = document.createElement("span"); dot.className = "dot"; dot.style.background = sc.color;
-    const t = document.createElement("span"); t.textContent = sc.nombre + (isGen(z) ? " (general)" : "");
+    const t = document.createElement("span"); t.textContent = sc.nombre + (isGen(z) ? " · por orden de llegada" : "");
     const sm = document.createElement("small"); const [a, n] = avail(z); sm.textContent = a + " disponibles de " + n;
     t.append(sm);
     const p = document.createElement("b"); p.textContent = money(sc.precio);
@@ -580,8 +580,8 @@ function list(){
 function showTicket(){
   const tk = $("ticket");
   if(genSel){ const sc = CFG.sectores[genSel], [a] = genAvail(genSel);
-    tk.hidden = false; $("tSec").textContent = sc.nombre; $("tFila").textContent = "—"; $("tAsi").textContent = "General"; $("tPre").textContent = money(sc.precio);
-    $("tOcc").hidden = a > 0; $("tOcc").textContent = "No quedan lugares en este sector."; $("bAdd").disabled = a <= 0; $("bAdd").textContent = "Agregar";
+    tk.hidden = false; $("tSec").textContent = sc.nombre; $("tFila").textContent = "—"; $("tAsi").textContent = "Libre"; $("tPre").textContent = money(sc.precio);
+    $("tOcc").hidden = false; $("tOcc").textContent = a > 0 ? "Entrada general: no tiene lugar asignado, te ubicás por orden de llegada." : "No quedan lugares en este sector."; $("bAdd").disabled = a <= 0; $("bAdd").textContent = "Agregar";
     tk.scrollIntoView({block:"nearest", behavior:"smooth"}); return; }
   if(selected < 0){ tk.hidden = true; return; }
   const s = SEATS[selected], sc = CFG.sectores[s.z];
@@ -602,7 +602,7 @@ function renderCart(){
   $("total").textContent = CART.length ? money(CART.reduce((t, c) => t + c.precio, 0)) : "—";
 }
 $("bAdd").addEventListener("click", () => {
-  if(genSel){ const sc = CFG.sectores[genSel]; if(genAvail(genSel)[0] <= 0) return; CART.push({id: "gen-" + genSel + "-" + Date.now(), z: genSel, label: sc.nombre + " · general", precio: sc.precio}); }
+  if(genSel){ const sc = CFG.sectores[genSel]; if(genAvail(genSel)[0] <= 0) return; CART.push({id: "gen-" + genSel + "-" + Date.now(), z: genSel, label: sc.nombre + " · por orden de llegada", precio: sc.precio}); }
   else if(selected >= 0){ const s = SEATS[selected], sc = CFG.sectores[s.z]; if(s.occ || inCart(s.id)) return;
     CART.push({id: s.id, z: s.z, label: sc.nombre + " · Fila " + s.f + " · Asiento " + s.n, precio: sc.precio}); }
   renderCart(); paint(); list(); showTicket(); $("buyMsg").textContent = "Demostración: no se cobra ni se reserva nada.";
