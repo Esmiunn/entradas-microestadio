@@ -223,6 +223,9 @@ const scene = new THREE.Scene(); scene.background = new THREE.Color(0x07060a);
 const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 800);
 renderer.localClippingEnabled = true;
 const CLIP = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6);   // corte horizontal: saca el anillo de arriba en planta baja
+// y una caja alrededor de la cancha y la platea baja: en planta baja no se ve lo de afuera (pasillos, fachada, torres, terreno)
+const CLIPS = [CLIP, new THREE.Plane(new THREE.Vector3(-1, 0, 0), 1e6), new THREE.Plane(new THREE.Vector3(1, 0, 0), 1e6),
+               new THREE.Plane(new THREE.Vector3(0, 0, -1), 1e6), new THREE.Plane(new THREE.Vector3(0, 0, 1), 1e6)];
 const hemi = new THREE.HemisphereLight(0xffffff, 0x2a2026, 1.6); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(30, 60, 20); scene.add(sun);
 scene.fog = new THREE.FogExp2(0x07060a, 0);
@@ -248,7 +251,7 @@ try{
   catch(e){ buf = await getWithProgress("/_blob/1999c2c85262ea5838450ce7517fc68d", "Cargando el estadio…"); }
   const gltf = await new GLTFLoader().parseAsync(buf, "");
   gltf.scene.traverse(o => { if(o.isMesh){ if(/^techo/i.test(o.name) || /^techo/i.test(o.parent?.name || "")) roof.push(o);
-    for(const m of [].concat(o.material)) m.clippingPlanes = [CLIP]; } });   // en planta baja se corta todo lo que esta arriba de +6,35
+    for(const m of [].concat(o.material)) m.clippingPlanes = CLIPS; } });   // en planta baja se corta todo lo que esta arriba de +6,35
   scene.add(gltf.scene);
   stagePt.fromArray(DATA.escenario);
   cajaNegra(gltf.scene);
@@ -465,7 +468,7 @@ controls.touches = {ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN};
 function topView(lvl){   // arriba, mirando derecho para abajo, con el escenario arriba de la pantalla
   const cz = DATA ? DATA.cancha : {x: [-11, 11], z: [-20, 20]};
   const cx = (cz.x[0] + cz.x[1]) / 2, czc = (cz.z[0] + cz.z[1]) / 2;
-  const Lx = (cz.x[1] - cz.x[0]) + (lvl === "alta" ? 30 : 9), Lz = (cz.z[1] - cz.z[0]) + (lvl === "alta" ? 26 : 14);
+  const Lx = (cz.x[1] - cz.x[0]) + (lvl === "alta" ? 30 : 11), Lz = (cz.z[1] - cz.z[0]) + (lvl === "alta" ? 26 : 14);
   const t = Math.tan(cam.fov * Math.PI / 360), H = Math.max(Lz / 2 / t, Lx / 2 / (t * cam.aspect)) * 1.04 + (lvl === "alta" ? 6 : 0);
   return {pos: new THREE.Vector3(cx, H, czc + .01), tgt: new THREE.Vector3(cx, 0, czc)};
 }
@@ -504,7 +507,9 @@ function step(now){
   } else controls.update();
   for(const o of roof) o.visible = cam.position.y < 15.5;
   const inSeat = !!(seatView || (fly && fly.seat));
-  CLIP.constant = (LEVEL === "baja" && !inSeat) ? 6.35 : 1e6;          // planta baja vista de arriba: sin el anillo de arriba
+  const cut = LEVEL === "baja" && !inSeat;                               // planta baja vista de arriba: sin el anillo de arriba ni lo de afuera
+  CLIP.constant = cut ? 4.2 : 1e6;
+  CLIPS[1].constant = CLIPS[2].constant = cut ? 16.6 : 1e6; CLIPS[3].constant = CLIPS[4].constant = cut ? 25.2 : 1e6;
   if(tiles) tiles.visible = LEVEL === "alta" || inSeat;
   marker.visible = !!spot && !seatView;
   lights(now);
