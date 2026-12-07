@@ -535,6 +535,7 @@ function step(now){
   CLIP.constant = cut ? 4.2 : 1e6;
   CLIPS[1].constant = CLIPS[2].constant = cut ? 18.2 : 1e6; CLIPS[3].constant = CLIPS[4].constant = cut ? 25.2 : 1e6;
   if(tiles) tiles.visible = LEVEL === "alta" || inSeat;
+  palcoGrp.visible = LEVEL === "baja" && !inSeat;                       // la marca de los palcos es solo para la vista de arriba
   marker.visible = !!spot && !seatView;
   lights(now);
   renderer.render(scene, cam);
