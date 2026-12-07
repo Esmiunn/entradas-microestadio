@@ -668,16 +668,24 @@ for(const b of $("moves").children) b.addEventListener("click", () => {
     const p = cur.clone().add(d); p.x = Math.min(pieRect.x1, Math.max(pieRect.x0, p.x)); p.z = Math.min(pieRect.z1, Math.max(pieRect.z0, p.z));
     next = {z: "campo-pie", p: [p.x, pieRect.y + .45, p.z]};
   } else if(spot.t){
-    const t0 = spot.t, same = TILES.filter(t => t.z === t0.z && t.venta);
+    // por toda la bandeja (cualquier sector): a los costados, sobre el mismo escalon (misma altura), de a 1 m, saltando
+    // escaleras y pasando de un sector al otro; arriba/abajo, exactamente un escalon (0,3 a 0,7 m de alto), el mas cercano
     let cands;
     if(m === "l" || m === "r"){ const sg = m === "r" ? 1 : -1;
-      cands = same.filter(t => t.f === t0.f).map(t => ({t, a: new THREE.Vector3(...t.p).sub(cur).dot(right) * sg})).filter(o => o.a >= .9).sort((x, y) => x.a - y.a); }
-    else { const f = t0.f + (m === "u" ? 1 : -1);
-      cands = same.filter(t => t.f === f).map(t => ({t, a: Math.hypot(t.p[0] - cur.x, t.p[2] - cur.z)})).sort((x, y) => x.a - y.a); }
-    if(cands.length) next = {z: t0.z, p: cands[0].t.p, t: cands[0].t};
+      cands = TILES.filter(t => Math.abs(t.p[1] - cur.y) < .12)
+        .map(t => { const v = new THREE.Vector3(...t.p).sub(cur); const a = v.dot(right) * sg; return {t, a, s: Math.abs(v.dot(fwd))}; })
+        .filter(o => o.a >= .9 && o.s < 1.2 && o.a < 8).sort((x, y) => x.a - y.a); }
+    else { const sg = m === "u" ? 1 : -1;
+      cands = TILES.filter(t => { const dy = (t.p[1] - cur.y) * sg; return dy > .3 && dy < .7; })
+        .map(t => ({t, a: Math.hypot(t.p[0] - cur.x, t.p[2] - cur.z)})).filter(o => o.a < 2.5).sort((x, y) => x.a - y.a); }
+    if(cands.length){ const t = cands[0].t; next = {z: t.z, p: t.p, t};
+      if(t.venta && t.z !== genSel){ genSel = t.z; paint(); showTicket(); } }
   }
   if(!next) return;
   setSpot(next); flyTo(seatEye(next), bocaPt(), true, 650);
+  const nv = next.t && !next.t.venta, note = $("tUp");   // te podes mover por lugares que no se venden, pero avisa
+  note.hidden = !nv; if(nv) note.textContent = "Este lugar no se vende: " + (next.t.motivo || "sector sin venta") + ".";
+  $("bAdd").disabled = nv;
 });
 $("bBuy").addEventListener("click", () => { $("buyMsg").textContent = CART.length + " entrada" + (CART.length > 1 ? "s" : "") + " por " + $("total").textContent + ". En la versión real acá sigue el pago de la ticketera."; });
 $("bBaja").addEventListener("click", () => setLevel("baja"));
