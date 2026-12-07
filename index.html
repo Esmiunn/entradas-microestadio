@@ -238,7 +238,7 @@ try{
   DATA = JSON.parse(new TextDecoder().decode(await getWithProgress("butacas.json", "Cargando butacas…")));
   // el modelo va al lado de la pagina (PC y GitHub Pages); en la pagina de Claude va como archivo guardado (/_blob/...)
   let buf; try{ buf = await getWithProgress("modelo.glb", "Cargando el estadio…"); }
-  catch(e){ buf = await getWithProgress("/_blob/19201c3905655607c4b17cc7facc94b6", "Cargando el estadio…"); }
+  catch(e){ buf = await getWithProgress("/_blob/1999c2c85262ea5838450ce7517fc68d", "Cargando el estadio…"); }
   const gltf = await new GLTFLoader().parseAsync(buf, "");
   gltf.scene.traverse(o => { if(o.isMesh){ if(/^techo/i.test(o.name) || /^techo/i.test(o.parent?.name || "")) roof.push(o); } });
   scene.add(gltf.scene);
