@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Entradas Microestadio 3D</title>
+<meta name="claude:search" content="Venta de entradas en 3D para un microestadio: se elige el sector y la butaca sobre el estadio y la cámara muestra la vista real hacia el escenario. Tiene una página de configuración para cargar sectores, precios, colores, datos del show y el campo con sillas o de pie. Parecido a un mapa de asientos interactivo de una ticketera.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: noche de show, rojo Newell's sobre negro, preciso como una ticketera seria.
+   IDEA: la entrada impresa: un talón con sector, fila y asiento, y el estadio como mapa vivo.
+   PICTURE: el estadio en 3D a pantalla completa; al elegir butaca la cámara vuela y muestra la vista.
+   COLOUR and TYPE: negro #0c0a0b, rojo #c41230, blanco; Barlow Condensed para títulos, Barlow para texto.
+   LAYOUT: 3D grande a la izquierda, panel de talón a la derecha; en celular el panel va abajo. */
+:root{color-scheme:dark;--bg:#0c0a0b;--panel:#151214;--line:#2a2427;--ink:#f3eeef;--mute:#a39a9d;--red:#c41230;--red2:#ff4d6a;--ok:#3ccf8e}
+:root[data-theme=light]{color-scheme:light;--bg:#f4f1f1;--panel:#ffffff;--line:#e2dadc;--ink:#1a1517;--mute:#6b6164}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05;margin:0;text-wrap:balance}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;padding:14px max(2vw,16px);border-bottom:1px solid var(--line);background:#0c0a0b;color:#f3eeef}
+header .show h1{font-size:clamp(26px,3.2vw,38px)}
+header .show p{margin:2px 0 0;color:#cbbfc3;font-size:15px}
+nav{display:flex;gap:6px}
+nav a{color:#f3eeef;text-decoration:none;padding:10px 16px;border-radius:8px;border:1px solid #3a3236;font-weight:600;min-height:44px;display:flex;align-items:center}
+nav a[aria-current=page]{background:var(--red);border-color:var(--red)}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 360px;flex:1 1 0;min-height:560px}
+.stage{position:relative;background:#000;overflow:hidden}
+.stage canvas{display:block;width:100%;height:100%;touch-action:none}
+.hud{position:absolute;left:12px;top:12px;display:flex;flex-wrap:wrap;gap:8px}
+.hud button,.btn{font:600 15px Barlow,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid #3a3236;background:rgba(12,10,11,.82);color:#f3eeef;cursor:pointer}
+.hud button[aria-pressed=true]{background:var(--red);border-color:var(--red)}
+.btn.main{background:var(--red);border-color:var(--red);color:#fff}
+.btn:disabled{opacity:.45;cursor:default}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--red2);outline-offset:2px}
+.tip{position:absolute;pointer-events:none;background:rgba(12,10,11,.92);color:#fff;padding:6px 10px;border-radius:6px;font-size:14px;white-space:nowrap;transform:translate(12px,12px);display:none}
+.load{position:absolute;inset:0;display:grid;place-items:center;color:#cbbfc3;font-size:17px;background:#050405}
+.view-note{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);background:rgba(12,10,11,.88);color:#fff;padding:8px 14px;border-radius:999px;font-size:14px;display:none}
+aside{background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;padding:18px 18px 28px;display:flex;flex-direction:column;gap:18px}
+aside h2{font-size:24px}
+.sect{display:flex;flex-direction:column;gap:6px}
+.sec{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--ink);text-align:left;font:inherit;cursor:pointer;min-height:44px}
+.sec[aria-pressed=true]{border-color:var(--red);box-shadow:inset 0 0 0 1px var(--red)}
+.sec .dot{width:14px;height:14px;border-radius:4px}
+.sec small{display:block;color:var(--mute);font-size:13px}
+.sec b{white-space:nowrap;font-variant-numeric:tabular-nums}
+.ticket{border:1px dashed var(--line);border-radius:12px;padding:14px;position:relative}
+.ticket h3{font-size:22px}
+.ticket dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0}
+.ticket dt{color:var(--mute);font-size:13px}.ticket dd{margin:0;font:700 22px "Barlow Condensed",sans-serif}
+.ticket .row{display:flex;gap:8px;flex-wrap:wrap}
+.empty{color:var(--mute);font-size:15px;margin:6px 0 0}
+.cart li{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:15px}
+.cart ul{list-style:none;margin:8px 0;padding:0}
+.cart .x{background:none;border:0;color:var(--mute);cursor:pointer;font-size:15px;min-height:32px}
+.total{display:flex;justify-content:space-between;font-weight:700;font-size:18px;margin:8px 0 10px}
+.price{white-space:nowrap;font-variant-numeric:tabular-nums}
+.note{font-size:13px;color:var(--mute);margin:0}
+/* configuracion */
+.cfg{max-width:1100px;width:100%;margin:0 auto;padding:clamp(20px,3vw,40px) max(3vw,16px) 60px;display:flex;flex-direction:column;gap:28px}
+.cfg section{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px}
+.cfg h2{font-size:30px;margin-bottom:4px}.cfg h3{font-size:22px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mute)}
+input,select{font:16px Barlow,sans-serif;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px}
+input[type=color]{padding:4px;width:56px}
+input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:var(--red)}
+table{width:100%;border-collapse:collapse}
+th{font-size:13px;color:var(--mute);font-weight:600;text-align:left;padding:6px}
+td{padding:6px;border-top:1px solid var(--line);vertical-align:middle}
+td input{width:100%}
+.bar{position:sticky;bottom:0;display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:14px 18px;background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.status{color:var(--mute);font-size:15px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);font:600 15px Barlow,sans-serif;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff}
+[hidden]{display:none!important}
+@media(max-width:860px){html,body{height:auto}.app{grid-template-columns:1fr;flex:none}.stage{height:62vh;min-height:380px}aside{border-left:0;border-top:1px solid var(--line)}}
+@media(max-width:600px){header{padding:12px 16px}table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.ticket dd{font-size:19px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<header>
+  <div class="show"><h1 id="hName">Cargando show…</h1><p id="hSub"></p></div>
+  <nav><a href="#entradas" id="navE">Entradas</a><a href="#configuracion" id="navC">Configuración</a></nav>
+</header>
+
+<main id="vEntradas" class="app">
+  <div class="stage" id="stage">
+    <div class="load" id="load">Cargando el estadio…</div>
+    <div class="hud">
+      <button id="bGeneral" type="button">Vista general</button>
+      <button id="bModo" type="button" aria-pressed="false">Campo con sillas</button>
+    </div>
+    <div class="tip" id="tip"></div>
+    <div class="view-note" id="vnote">Arrastrá para mirar alrededor</div>
+  </div>
+  <aside>
+    <div><h2>Elegí tu lugar</h2><p class="note">Tocá un sector o directamente una butaca en el estadio.</p></div>
+    <div class="ticket" id="ticket" hidden>
+      <h3 id="tSec"></h3>
+      <dl><div><dt>Fila</dt><dd id="tFila"></dd></div><div><dt>Asiento</dt><dd id="tAsi"></dd></div><div><dt>Precio</dt><dd id="tPre" class="price"></dd></div></dl>
+      <div class="row"><button class="btn" id="bVer" type="button">Ver desde acá</button><button class="btn main" id="bAdd" type="button">Agregar</button></div>
+      <p class="note" id="tOcc" hidden>Esta butaca ya está vendida.</p>
+    </div>
+    <div class="sect" id="secList"></div>
+    <div class="cart">
+      <h2>Tu compra</h2>
+      <ul id="cart"></ul>
+      <p class="empty" id="cartEmpty">Todavía no elegiste ninguna entrada.</p>
+      <div class="total"><span>Total</span><span class="price" id="total">—</span></div>
+      <button class="btn main" id="bBuy" type="button" disabled>Confirmar compra</button>
+      <p class="note" id="buyMsg">Demostración: no se cobra ni se reserva nada.</p>
+    </div>
+  </aside>
+</main>
+
+<main id="vConfig" class="cfg" hidden>
+  <div><h2>Configuración del show</h2><p class="note" id="cfgWho">Los cambios se ven en la página de entradas al guardar.</p></div>
+  <section><h3>Datos del show</h3><div class="grid" id="fShow"></div></section>
+  <section><h3>Campo</h3>
+    <div class="seg" id="segModo"><button type="button" data-m="sillas">Con sillas</button><button type="button" data-m="pie">De pie</button></div>
+    <div class="grid" id="fCampo" style="margin-top:14px"></div>
+  </section>
+  <section><h3>Sectores y precios</h3>
+    <table class="stack"><thead><tr><th>Zona del estadio</th><th>Nombre a la venta</th><th>Precio</th><th>Color</th><th>A la venta</th><th>Vendido de prueba %</th></tr></thead><tbody id="fSec"></tbody></table>
+  </section>
+  <div class="bar"><button class="btn main" id="bSave" type="button">Guardar cambios</button><button class="btn" id="bReset" type="button">Volver a los valores de ejemplo</button><span class="status" id="saveSt"></span></div>
+</main>
+
+<script type="module">
+{
+const $ = id => document.getElementById(id);
+// ------------------------------------------------------------------ configuracion (valores de ejemplo, editables)
+const ZONAS = [
+  ["campo-vip","Campo, primeras filas (con sillas)"],["campo","Campo, resto (con sillas)"],["campo-pie","Campo de pie"],
+  ["baja-O","Platea baja oeste"],["baja-E","Platea baja este"],["baja-S","Platea baja sur (frente al escenario)"],["baja-N","Platea baja norte (detrás del escenario)"],
+  ["alta-O","Tribuna alta oeste"],["alta-E","Tribuna alta este"],["alta-S","Tribuna alta sur (frente al escenario)"],["alta-N","Tribuna alta norte (detrás del escenario)"]];
+const EJEMPLO = {
+  show:{nombre:"Nombre del show",gira:"Gira 2027",fecha:"2027-04-17",hora:"21:00",lugar:"Microestadio Claudio Newell, Rosario",moneda:"ARS"},
+  campo:{modo:"sillas",filas:18,porFila:26,sepFila:0.95,sepAsiento:0.55,pasillo:1.8,distEscenario:3.0,filasVip:5,capacidadPie:1800},
+  sectores:{
+    "campo-vip":{nombre:"Campo VIP",precio:95000,color:"#e8b931",venta:true,ocup:35},
+    "campo":{nombre:"Campo",precio:65000,color:"#c41230",venta:true,ocup:20},
+    "campo-pie":{nombre:"Campo general",precio:48000,color:"#c41230",venta:true,ocup:25},
+    "baja-O":{nombre:"Platea baja oeste",precio:55000,color:"#3b82f6",venta:true,ocup:30},
+    "baja-E":{nombre:"Platea baja este",precio:55000,color:"#3b82f6",venta:true,ocup:30},
+    "baja-S":{nombre:"Platea baja preferencial",precio:70000,color:"#a855f7",venta:true,ocup:40},
+    "baja-N":{nombre:"Platea baja norte",precio:30000,color:"#64748b",venta:false,ocup:0},
+    "alta-O":{nombre:"Tribuna alta oeste",precio:35000,color:"#22c55e",venta:true,ocup:15},
+    "alta-E":{nombre:"Tribuna alta este",precio:35000,color:"#22c55e",venta:true,ocup:15},
+    "alta-S":{nombre:"Tribuna alta sur",precio:40000,color:"#14b8a6",venta:true,ocup:20},
+    "alta-N":{nombre:"Tribuna alta norte",precio:20000,color:"#64748b",venta:false,ocup:0},
+    "campo-platea":{nombre:"Platea campo",precio:58000,color:"#f97316",venta:true,ocup:25}}};
+EJEMPLO.campo.plateaFilas = 5; EJEMPLO.campo.plateaPorFila = 20;
+EJEMPLO.campo.anguloBaja = 20; EJEMPLO.campo.anguloAlta = 30;     // diagonal muerta de vision desde los bordes de la boca del escenario (SUPUESTO)   // platea chica al fondo del campo cuando el campo es de pie (SUPUESTO)
+ZONAS.splice(3, 0, ["campo-platea","Campo de pie: platea chica al fondo"]);
+const clone = o => JSON.parse(JSON.stringify(o));
+function merge(base, src){ // completa lo que falte con el ejemplo (sirve si se agregan campos nuevos)
+  const out = clone(base); if(!src || typeof src !== "object") return out;
+  for(const k of Object.keys(out)){
+    if(src[k] && typeof out[k] === "object" && !Array.isArray(out[k])) out[k] = merge(out[k], src[k]);
+    else if(src[k] !== undefined && typeof src[k] === typeof out[k]) out[k] = src[k];
+  }
+  return out;
+}
+let CFG = clone(EJEMPLO), canEdit = true, db = null, store = "local";
+let ready = false, focus = null, dirty = false, pieSel = false, CART = [];
+const money = v => { try{ return new Intl.NumberFormat("es-AR",{style:"currency",currency:CFG.show.moneda||"ARS",maximumFractionDigits:0}).format(v); }catch(e){ return "$ " + Math.round(v).toLocaleString("es-AR"); } };
+function header(){
+  $("hName").textContent = CFG.show.nombre || "Show";
+  let f = ""; try{ const [y,m,d] = CFG.show.fecha.split("-").map(Number); f = new Date(y,m-1,d).toLocaleDateString("es-AR",{weekday:"long",day:"numeric",month:"long",year:"numeric"}); }catch(e){}
+  $("hSub").textContent = [CFG.show.gira, f && (f + (CFG.show.hora ? " · " + CFG.show.hora + " h" : "")), CFG.show.lugar].filter(Boolean).join(" · ");
+  document.title = (CFG.show.nombre || "Entradas") + " · Entradas";
+}
+// guardado: base del artifact si esta; si no, este navegador
+function localLoad(){ try{ const s = localStorage.getItem("tk-cfg"); if(s) CFG = merge(EJEMPLO, JSON.parse(s)); }catch(e){} }
+function localSave(){ try{ localStorage.setItem("tk-cfg", JSON.stringify(CFG)); return true; }catch(e){ return false; } }
+localLoad(); header();
+(async () => {
+  const w = window.claude; if(!w || !w.use) return;
+  db = await w.use("db"); const user = await w.use("user");
+  if(user){ try{ const c = await user.canEdit(); if(c === false) canEdit = false; }catch(e){} }
+  if(!db) return;
+  store = "db";
+  db.doc("config/main").onSnapshot(s => {
+    if(s.exists && !dirty){ CFG = merge(EJEMPLO, s.data().cfg); header(); if(ready){ rebuild(); if(location.hash === "#configuracion") fillForm(); } }
+  }, () => { store = "local"; });
+  renderWho();
+})();
+
+// ------------------------------------------------------------------ vistas por #hash
+function route(){
+  const c = location.hash === "#configuracion";
+  $("vEntradas").hidden = c; $("vConfig").hidden = !c;
+  $("navE").toggleAttribute("aria-current", !c); $("navC").toggleAttribute("aria-current", c);
+  if(c){ $("navC").setAttribute("aria-current","page"); $("navE").removeAttribute("aria-current"); fillForm(); }
+  else { $("navE").setAttribute("aria-current","page"); $("navC").removeAttribute("aria-current"); setTimeout(resize, 0); }
+}
+window.addEventListener("hashchange", route);
+
+// ------------------------------------------------------------------ 3D
+const THREE = await import("three");
+const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
+const { OrbitControls } = await import("three/addons/controls/OrbitControls.js");
+const { mergeGeometries } = await import("three/addons/utils/BufferGeometryUtils.js");
+const stageEl = $("stage");
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+stageEl.prepend(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x07060a);
+const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 800);
+const hemi = new THREE.HemisphereLight(0xffffff, 0x2a2026, 1.6); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(30, 60, 20); scene.add(sun);
+scene.fog = new THREE.FogExp2(0x07060a, 0);
+let SB = null, deckY = 1.7, SPOTS = [], BEAMS = [], L = 0, Lgoal = 0;
+const LED = {cv: null, tex: null, mesh: null, last: 0};   // escenario, luces de show y nivel de "sala a oscuras"
+const controls = new OrbitControls(cam, renderer.domElement);
+controls.enableDamping = true; controls.maxPolarAngle = 1.45; controls.minDistance = 8; controls.maxDistance = 140;
+function resize(){ const r = stageEl.getBoundingClientRect(); if(!r.width) return; renderer.setSize(r.width, r.height, false); cam.aspect = r.width / r.height; cam.updateProjectionMatrix(); }
+new ResizeObserver(resize).observe(stageEl);
+
+let DATA = null, roof = [], stagePt = new THREE.Vector3();
+async function getWithProgress(url, label){
+  const r = await fetch(url); if(!r.ok) throw new Error(url);
+  const total = +r.headers.get("Content-Length") || 0, rd = r.body.getReader(), parts = []; let got = 0;
+  for(;;){ const {done, value} = await rd.read(); if(done) break; parts.push(value); got += value.length;
+    $("load").textContent = label + " " + (total ? Math.round(got / total * 100) + "%" : (got / 1e6).toFixed(1) + " MB"); }
+  return new Blob(parts).arrayBuffer();
+}
+try{
+  DATA = JSON.parse(new TextDecoder().decode(await getWithProgress("butacas.json", "Cargando butacas…")));
+  // el modelo va al lado de la pagina (PC y GitHub Pages); en la pagina de Claude va como archivo guardado (/_blob/...)
+  let buf; try{ buf = await getWithProgress("modelo.glb", "Cargando el estadio…"); }
+  catch(e){ buf = await getWithProgress("/_blob/19201c3905655607c4b17cc7facc94b6", "Cargando el estadio…"); }
+  const gltf = await new GLTFLoader().parseAsync(buf, "");
+  gltf.scene.traverse(o => { if(o.isMesh){ if(/^techo/i.test(o.name) || /^techo/i.test(o.parent?.name || "")) roof.push(o); } });
+  scene.add(gltf.scene);
+  stagePt.fromArray(DATA.escenario);
+  cajaNegra(gltf.scene);
+  $("load").remove();
+}catch(e){ $("load").textContent = "No se pudo cargar el estadio (" + e.message + ")."; }
+
+// ------------------------------------------------------------------ caja negra: el escenario cubierto con tela negra (costados, fondo,
+// techo, bambalina arriba del frente y faldon abajo), como se viste un escenario de Layher. Medidas sacadas del escenario del modelo.
+function cajaNegra(root){
+  const box = new THREE.Box3(); let any = false;
+  root.traverse(o => { if(o.isMesh && /^Stage/i.test(o.name || o.parent?.name || "")){ box.expandByObject(o); any = true; } });
+  if(!any) return;
+  SB = box;
+  // altura del piso del escenario: rayo hacia abajo cerca del frente, al medio
+  const zf = SB.max.z, xc = (SB.min.x + SB.max.x) / 2, W = SB.max.x - SB.min.x, D = SB.max.z - SB.min.z;
+  const rc = new THREE.Raycaster(new THREE.Vector3(xc, SB.max.y + 2, zf - 1.2), new THREE.Vector3(0, -1, 0));
+  const st = []; root.traverse(o => { if(o.isMesh && /^Stage/i.test(o.name || o.parent?.name || "")) st.push(o); });
+  const hit = rc.intersectObjects(st, false).find(h => h.point.y > .4 && h.point.y < 3.5); if(hit) deckY = hit.point.y;
+  // tela: negro con pliegues verticales suaves
+  const cv = document.createElement("canvas"); cv.width = 256; cv.height = 4; const g = cv.getContext("2d");
+  for(let x = 0; x < 256; x++){ const v = 10 + 9 * (0.5 + 0.5 * Math.sin(x / 256 * Math.PI * 2 * 6)) + 4 * Math.sin(x / 256 * Math.PI * 2 * 17); g.fillStyle = `rgb(${v|0},${v|0},${(v+2)|0})`; g.fillRect(x, 0, 1, 4); }
+  const tex = new THREE.CanvasTexture(cv); tex.wrapS = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = (w) => { const t = tex.clone(); t.needsUpdate = true; t.repeat.set(Math.max(1, w / 3), 1); return new THREE.MeshStandardMaterial({map: t, roughness: .95, side: THREE.DoubleSide}); };
+  const floorY = DATA.cancha.y, top = SB.max.y + .3, H = top - floorY, grp = new THREE.Group(); grp.name = "caja negra";
+  const add = (w, h, x, y, z, ry, rx) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat(w)); m.position.set(x, y, z); m.rotation.set(rx || 0, ry || 0, 0); grp.add(m); };
+  add(D + .1, H, SB.min.x - .05, floorY + H / 2, SB.min.z + D / 2, Math.PI / 2);      // costado izquierdo
+  add(D + .1, H, SB.max.x + .05, floorY + H / 2, SB.min.z + D / 2, Math.PI / 2);      // costado derecho
+  add(W + .2, H, xc, floorY + H / 2, SB.min.z - .05, 0);                              // fondo
+  add(W + .2, D + .1, xc, top, SB.min.z + D / 2, 0, Math.PI / 2);                     // techo
+  add(W + .2, 1.6, xc, top - .8, zf + .06, 0);                                       // bambalina del frente
+  add(.9, H, SB.min.x + .45, floorY + H / 2, zf + .05, 0);                            // patas a los costados de la boca
+  add(.9, H, SB.max.x - .45, floorY + H / 2, zf + .05, 0);
+  add(W + .2, Math.max(.2, deckY - floorY), xc, floorY + (deckY - floorY) / 2, zf + .07, 0);   // faldon debajo del piso
+  scene.add(grp);
+  // pantalla LED al fondo del escenario, con el nombre del show (se prende fuerte cuando la sala se apaga)
+  const sh = Math.min(4.5, top - deckY - 1.6), sw = Math.min(W * .72, sh * 16 / 9);
+  LED.cv = document.createElement("canvas"); LED.cv.width = 1024; LED.cv.height = Math.round(1024 * sh / sw);
+  LED.tex = new THREE.CanvasTexture(LED.cv); LED.tex.colorSpace = THREE.SRGBColorSpace;
+  LED.mesh = new THREE.Mesh(new THREE.PlaneGeometry(sw, sh), new THREE.MeshBasicMaterial({map: LED.tex, toneMapped: false}));
+  LED.mesh.position.set(xc, deckY + .7 + sh / 2, SB.min.z + .25); scene.add(LED.mesh); ledDraw(0);
+  // luces del show (apagadas en la vista general): seguidores desde arriba del frente y haces con humo
+  const cols = [0xfff1dc, 0xff2a45, 0xffffff, 0xff2a45, 0xfff1dc];
+  cols.forEach((c, i) => {
+    const x = SB.min.x + W * (i + 1) / (cols.length + 1);
+    const s = new THREE.SpotLight(c, 0, 40, .55, .6, 1); s.position.set(x, top - .6, zf - .8);
+    s.target.position.set(xc + (x - xc) * .6, deckY, zf - D * .45); scene.add(s, s.target); SPOTS.push(s);
+    const h = top - .6 - deckY, cone = new THREE.Mesh(new THREE.ConeGeometry(1.1, h, 24, 1, true).translate(0, -h / 2, 0),
+      new THREE.MeshBasicMaterial({color: c, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide}));
+    cone.position.copy(s.position); cone.userData = {x0: x, ph: i * 1.3}; scene.add(cone); BEAMS.push(cone);
+  });
+  const wash = new THREE.PointLight(0xffd7b0, 0, 25, 1.4); wash.position.set(xc, deckY + 3, zf - D * .3); scene.add(wash); SPOTS.push(wash);
+}
+function ledDraw(now){
+  if(!LED.cv) return;
+  const c = LED.cv, g = c.getContext("2d"), w = c.width, h = c.height, t = now / 1000;
+  const gr = g.createLinearGradient(0, 0, w, h);
+  gr.addColorStop(0, "#1a0005"); gr.addColorStop(.5 + .3 * Math.sin(t * .7), "#c41230"); gr.addColorStop(1, "#050003");
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  for(let i = 0; i < 9; i++){ const x = (i / 9 * w + t * 60 * (i % 2 ? 1 : -1)) % w; g.fillStyle = `rgba(255,255,255,${.05 + .05 * Math.sin(t + i)})`; g.fillRect((x + w) % w, 0, w / 40, h); }
+  g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle";
+  let fs = Math.round(h * .22); g.font = `700 ${fs}px "Barlow Condensed", Barlow, sans-serif`;
+  const name = (CFG.show.nombre || "").toUpperCase(); while(fs > 20 && g.measureText(name).width > w * .86){ fs -= 4; g.font = `700 ${fs}px "Barlow Condensed", Barlow, sans-serif`; }
+  g.fillText(name, w / 2, h * .46);
+  g.font = `600 ${Math.round(h * .08)}px Barlow, sans-serif`; g.fillStyle = "rgba(255,255,255,.8)"; g.fillText((CFG.show.gira || "").toUpperCase(), w / 2, h * .68);
+  LED.tex.needsUpdate = true;
+}
+// visibilidad: atras de la linea del frente del escenario no se vende; de costado, la diagonal muerta (el lugar ve la boca
+// del escenario solo si esta adelante de la linea que sale de cada borde de la boca con el angulo configurado; mas exigente arriba)
+function vision(s){
+  if(!SB) return "";
+  const zf = SB.max.z, cz = DATA.cancha, dirZ = Math.sign(((cz.z[0] + cz.z[1]) / 2) - zf) || 1;
+  const dz = (s.p[2] - zf) * dirZ; if(dz < .3) return "Detrás de la línea del escenario";
+  const xc = (SB.min.x + SB.max.x) / 2, half = (SB.max.x - SB.min.x) / 2 - .9;   // menos las patas de tela
+  const ex = Math.abs(s.p[0] - xc) - half;
+  const ang = (s.z.startsWith("alta") ? CFG.campo.anguloAlta : CFG.campo.anguloBaja) * Math.PI / 180;
+  if(ex > 0 && dz < ex * Math.tan(ang)) return "Sin visión del escenario";
+  return "";
+}
+
+// butacas: una malla repetida por cada lugar (asiento + respaldo)
+const seatGeo = mergeGeometries([new THREE.BoxGeometry(.44,.06,.40).translate(0,0,0), new THREE.BoxGeometry(.44,.42,.06).translate(0,.22,.19)]);
+const seatMat = new THREE.MeshStandardMaterial({roughness:.6});
+let mesh = null, SEATS = [], selected = -1;
+const OCC = new THREE.Color(0x3a3537), SEL = new THREE.Color(0xffffff), OFF = new THREE.Color(0x1c191a);
+function hash(s){ let h = 2166136261; for(let i=0;i<s.length;i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; }
+function campoSeats(){
+  if(!DATA) return [];
+  const c = CFG.campo, cz = DATA.cancha, out = [];
+  const zf = DATA.frente_escenario, dirZ = Math.sign(((cz.z[0]+cz.z[1])/2) - zf) || 1; // hacia la cancha
+  const half = Math.floor(c.porFila / 2), x0 = stagePt.x;
+  for(let r=0; r<c.filas; r++){
+    const z = zf + dirZ * (c.distEscenario + r * c.sepFila);
+    if(z < cz.z[0] + .5 || z > cz.z[1] - .5) break;
+    const row = [];
+    for(let k=0; k<c.porFila; k++){
+      const side = k < half ? -1 : 1, j = k < half ? half - 1 - k : k - half;
+      const x = x0 + side * (c.pasillo / 2 + c.sepAsiento / 2 + j * c.sepAsiento);
+      if(x < cz.x[0] + .4 || x > cz.x[1] - .4) continue;
+      row.push(x);
+    }
+    row.sort((a,b) => a - b).forEach((x, n) => out.push({z: r < c.filasVip ? "campo-vip" : "campo", f: r + 1, n: n + 1, p:[x, cz.y + .45, z], d:[0, -dirZ]}));
+  }
+  return out;
+}
+// campo de pie: platea chica de sillas al fondo del campo (la parte de abajo en la vista general). Fila 1 = la mas cercana al escenario.
+function plateaGeo(){
+  const cz = DATA.cancha, zf = DATA.frente_escenario, dirZ = Math.sign(((cz.z[0]+cz.z[1])/2) - zf) || 1;
+  const zBack = dirZ > 0 ? cz.z[1] - .8 : cz.z[0] + .8, n = Math.max(0, Math.round(CFG.campo.plateaFilas));
+  return {cz, dirZ, zBack, n};
+}
+function plateaFrente(){ const g = plateaGeo(); return g.zBack - g.dirZ * Math.max(0, g.n - 1) * CFG.campo.sepFila; }
+function plateaChica(){
+  if(!DATA) return [];
+  const {cz, dirZ, zBack, n} = plateaGeo(), c = CFG.campo, out = [], half = Math.floor(c.plateaPorFila / 2), x0 = stagePt.x;
+  for(let r = 0; r < n; r++){
+    const z = zBack - dirZ * (n - 1 - r) * c.sepFila, row = [];
+    for(let k = 0; k < c.plateaPorFila; k++){
+      const side = k < half ? -1 : 1, j = k < half ? half - 1 - k : k - half;
+      const x = x0 + side * (c.pasillo / 2 + c.sepAsiento / 2 + j * c.sepAsiento);
+      if(x > cz.x[0] + .4 && x < cz.x[1] - .4) row.push(x);
+    }
+    row.sort((a, b) => a - b).forEach((x, k) => out.push({z: "campo-platea", f: r + 1, n: k + 1, p: [x, cz.y + .45, z], d: [0, -dirZ]}));
+  }
+  return out;
+}
+let pie = null;
+function rebuild(){
+  if(!DATA) return;
+  if(mesh){ scene.remove(mesh); mesh.dispose(); }
+  if(pie){ scene.remove(pie); pie.geometry.dispose(); pie = null; }
+  const sillas = CFG.campo.modo === "sillas";
+  SEATS = DATA.butacas.map(s => ({...s, z: s.z.replace(" ", "-")})).concat(sillas ? campoSeats() : plateaChica());
+  mesh = new THREE.InstancedMesh(seatGeo, seatMat, SEATS.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0,1,0), one = new THREE.Vector3(1,1,1);
+  SEATS.forEach((s, i) => {
+    s.id = s.z + "-" + s.f + "-" + s.n;
+    const sc = CFG.sectores[s.z]; s.motivo = vision(s); s.venta = !!(sc && sc.venta) && !s.motivo;
+    s.occ = !s.venta || hash(s.id) * 100 < (sc ? sc.ocup : 0);
+    q.setFromAxisAngle(up, Math.atan2(-s.d[0], -s.d[1]));
+    m.compose(new THREE.Vector3(...s.p), q, one); mesh.setMatrixAt(i, m);
+  });
+  scene.add(mesh); paint();
+  if(!sillas){ // campo de pie: una zona marcada en el piso
+    const cz = DATA.cancha, zf = DATA.frente_escenario, dirZ = Math.sign(((cz.z[0]+cz.z[1])/2) - zf) || 1;
+    const za = zf + dirZ * 1.5, zb = plateaFrente() - dirZ * 1.2;   // termina antes de la platea chica
+    const g = new THREE.PlaneGeometry(cz.x[1] - cz.x[0] - 1, Math.abs(zb - za)).rotateX(-Math.PI / 2);
+    pie = new THREE.Mesh(g, new THREE.MeshBasicMaterial({color: CFG.sectores["campo-pie"].color, transparent:true, opacity:.45}));
+    pie.position.set((cz.x[0] + cz.x[1]) / 2, cz.y + .03, (za + zb) / 2); pie.userData.pie = true; scene.add(pie);
+  }
+  $("bModo").textContent = sillas ? "Campo con sillas" : "Campo de pie";
+  $("bModo").setAttribute("aria-pressed", "true");
+  selected = -1; showTicket(); list(); ledDraw(performance.now());
+}
+function paint(){
+  if(!mesh) return;
+  const c = new THREE.Color();
+  SEATS.forEach((s, i) => {
+    const sc = CFG.sectores[s.z];
+    if(i === selected) c.copy(SEL); else if(!s.venta) c.copy(OFF); else if(s.occ || inCart(s.id)) c.copy(OCC);
+    else c.set(focus && focus !== s.z ? dim(sc.color) : sc.color);
+    mesh.setColorAt(i, c);
+  });
+  mesh.instanceColor.needsUpdate = true;
+}
+function dim(hex){ return new THREE.Color(hex).lerp(new THREE.Color(0x0c0a0b), .65); }
+
+// ------------------------------------------------------------------ camara: vuelos entre vistas
+const HOME = {pos: new THREE.Vector3(0, 62, 58), tgt: new THREE.Vector3(0, 0, -2)};
+cam.position.copy(HOME.pos); controls.target.copy(HOME.tgt);
+let fly = null, seatView = false, yaw = 0, pitch = 0;
+function flyTo(pos, tgt, seat){
+  fly = {t0: performance.now(), d: matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 1700,
+         p0: cam.position.clone(), q0: controls.target.clone(), p1: pos.clone(), q1: tgt.clone(), seat};
+  seatView = false; controls.enabled = false; $("vnote").style.display = "none";
+  Lgoal = seat ? 1 : 0;      // desde la butaca: sala a oscuras y show prendido
+}
+// luces: L va de 0 (sala con luz, vista general) a 1 (sala a oscuras, escenario prendido, humo)
+function lights(now){
+  L += (Lgoal - L) * .04;
+  hemi.intensity = 1.6 * (1 - L) + .025 * L; sun.intensity = 1.4 * (1 - L);
+  scene.fog.density = .022 * L;
+  SPOTS.forEach((s, i) => s.intensity = L * (s.isPointLight ? 60 : 420));
+  if(LED.mesh){ LED.mesh.material.color.setScalar(.35 + .65 * L); if(L > .05 && now - LED.last > 120){ LED.last = now; ledDraw(now); } }
+  BEAMS.forEach(b => { b.material.opacity = .16 * L; b.visible = L > .02;
+    const a = Math.sin(now / 1400 + b.userData.ph) * .28; b.rotation.set(-.32 + Math.cos(now / 1900 + b.userData.ph) * .12, 0, a); });
+}
+const ease = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3) / 2;
+function step(now){
+  if(fly){
+    const t = Math.min(1, (now - fly.t0) / fly.d), e = ease(t);
+    const lift = Math.sin(Math.PI * e) * (fly.seat ? 10 : 0);
+    cam.position.lerpVectors(fly.p0, fly.p1, e).y += lift; controls.target.lerpVectors(fly.q0, fly.q1, e);
+    cam.lookAt(controls.target);
+    if(t >= 1){ const s = fly.seat; fly = null;
+      if(s){ seatView = true; yaw = pitch = 0; $("vnote").style.display = "block"; } else controls.enabled = true; }
+  } else if(seatView){
+    const dir = controls.target.clone().sub(cam.position).normalize();
+    const e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,-1), dir), "YXZ");
+    cam.rotation.set(Math.max(-1.2, Math.min(1.2, e.x + pitch)), e.y + yaw, 0, "YXZ");
+  } else controls.update();
+  for(const o of roof) o.visible = cam.position.y < 15.5;
+  lights(now);
+  renderer.render(scene, cam);
+  requestAnimationFrame(step);
+}
+requestAnimationFrame(step);
+function home(){ focus = null; paint(); flyTo(HOME.pos, HOME.tgt, false); }
+function seatEye(s){ return new THREE.Vector3(s.p[0], s.p[1] + (s.z.startsWith("campo") ? 1.2 : .82), s.p[2]); }
+function bocaPt(){   // a donde se mira: el medio de la boca del escenario, un poco adentro
+  if(!SB) return stagePt;
+  return new THREE.Vector3((SB.min.x + SB.max.x) / 2, deckY + 2.2, SB.max.z - (SB.max.z - SB.min.z) * .35);
+}
+function viewFrom(s){ flyTo(seatEye(s), bocaPt(), true); }
+function focusSector(z){
+  focus = z; paint();
+  const ps = SEATS.filter(s => s.z === z);
+  if(z === "campo-pie" && pie){ const c = pie.position; flyTo(new THREE.Vector3(c.x, 26, c.z + 24), c.clone(), false); return; }
+  if(!ps.length) return;
+  const c = ps.reduce((a, s) => a.add(new THREE.Vector3(...s.p)), new THREE.Vector3()).divideScalar(ps.length);
+  const out = new THREE.Vector3(c.x - stagePt.x, 0, c.z - stagePt.z).normalize();
+  flyTo(c.clone().add(out.multiplyScalar(16)).setY(c.y + 22), c, false);
+}
+
+// ------------------------------------------------------------------ clicks y arrastre
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+let down = null;
+function pick(ev){
+  const r = renderer.domElement.getBoundingClientRect();
+  ptr.set((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(ptr, cam);
+  const objs = [mesh, pie].filter(Boolean), h = ray.intersectObjects(objs, false)[0];
+  if(!h) return null;
+  if(h.object === pie) return {pie: true};
+  return {i: h.instanceId};
+}
+renderer.domElement.addEventListener("pointerdown", e => { down = {x: e.clientX, y: e.clientY, yaw, pitch}; });
+renderer.domElement.addEventListener("pointermove", e => {
+  if(down && seatView && e.buttons){ yaw = down.yaw - (e.clientX - down.x) * .004; pitch = down.pitch - (e.clientY - down.y) * .004; return; }
+  if(e.pointerType !== "mouse" || !mesh) return;
+  const h = pick(e), tip = $("tip");
+  if(h && h.i !== undefined){ const s = SEATS[h.i], sc = CFG.sectores[s.z];
+    tip.textContent = sc.nombre + " · Fila " + s.f + " · Asiento " + s.n + (s.motivo ? " · " + s.motivo : !sc.venta ? " · no se vende" : s.occ ? " · vendida" : " · " + money(sc.precio));
+    tip.style.left = (e.offsetX) + "px"; tip.style.top = (e.offsetY) + "px"; tip.style.display = "block"; renderer.domElement.style.cursor = "pointer"; }
+  else if(h && h.pie){ tip.textContent = CFG.sectores["campo-pie"].nombre + " · " + money(CFG.sectores["campo-pie"].precio); tip.style.left = e.offsetX + "px"; tip.style.top = e.offsetY + "px"; tip.style.display = "block"; }
+  else { tip.style.display = "none"; renderer.domElement.style.cursor = ""; }
+});
+renderer.domElement.addEventListener("pointerup", e => {
+  if(!down) return; const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6; down = null;
+  if(moved || fly) return;
+  const h = pick(e); if(!h) return;
+  if(h.pie){ selected = -1; pieSel = true; paint(); showTicket(); return; }
+  const s = SEATS[h.i]; if(!s.venta) return;
+  pieSel = false; selected = h.i; paint(); showTicket();
+});
+
+// ------------------------------------------------------------------ panel: sectores, talon, compra
+const inCart = id => CART.some(c => c.id === id);
+function avail(z){ const ps = SEATS.filter(s => s.z === z && !s.motivo); return [ps.filter(s => !s.occ && !inCart(s.id)).length, ps.length]; }
+function list(){
+  const zs = ZONAS.map(z => z[0]).filter(z => CFG.sectores[z] && CFG.sectores[z].venta)
+    .filter(z => (z === "campo-pie" || z === "campo-platea") ? CFG.campo.modo === "pie" : z.startsWith("campo") ? CFG.campo.modo === "sillas" : true);
+  const box = $("secList"); box.replaceChildren();
+  for(const z of zs){
+    const sc = CFG.sectores[z], b = document.createElement("button"); b.type = "button"; b.className = "sec";
+    b.setAttribute("aria-pressed", String(focus === z));
+    const dot = document.createElement("span"); dot.className = "dot"; dot.style.background = sc.color;
+    const t = document.createElement("span"); t.textContent = sc.nombre;
+    const sm = document.createElement("small");
+    if(z === "campo-pie"){ const cap = CFG.campo.capacidadPie, v = Math.round(cap * (1 - sc.ocup / 100)) - CART.filter(c => c.z === z).length; sm.textContent = v + " disponibles de " + cap; }
+    else { const [a, n] = avail(z); sm.textContent = a + " disponibles de " + n; }
+    t.append(sm);
+    const p = document.createElement("b"); p.textContent = money(sc.precio);
+    b.append(dot, t, p); b.addEventListener("click", () => { focusSector(z); list(); if(z === "campo-pie"){ pieSel = true; selected = -1; showTicket(); } });
+    box.append(b);
+  }
+}
+function showTicket(){
+  const tk = $("ticket");
+  if(pieSel && CFG.campo.modo === "pie"){ const sc = CFG.sectores["campo-pie"];
+    tk.hidden = false; $("tSec").textContent = sc.nombre; $("tFila").textContent = "—"; $("tAsi").textContent = "Libre"; $("tPre").textContent = money(sc.precio);
+    $("tOcc").hidden = true; $("bAdd").disabled = false; return; }
+  if(selected < 0){ tk.hidden = true; return; }
+  const s = SEATS[selected], sc = CFG.sectores[s.z];
+  tk.hidden = false; $("tSec").textContent = sc.nombre; $("tFila").textContent = s.f; $("tAsi").textContent = s.n; $("tPre").textContent = money(sc.precio);
+  const taken = s.occ || inCart(s.id); $("tOcc").hidden = !s.occ; $("bAdd").disabled = taken;
+  $("bAdd").textContent = inCart(s.id) ? "Ya agregada" : "Agregar";
+  tk.scrollIntoView({block:"nearest", behavior:"smooth"});
+}
+function renderCart(){
+  const ul = $("cart"); ul.replaceChildren();
+  CART.forEach((c, k) => {
+    const li = document.createElement("li"), a = document.createElement("span"), p = document.createElement("span"), x = document.createElement("button");
+    a.textContent = c.label; p.className = "price"; p.textContent = money(c.precio);
+    x.className = "x"; x.type = "button"; x.textContent = "Quitar"; x.addEventListener("click", () => { CART.splice(k, 1); renderCart(); paint(); list(); showTicket(); });
+    const r = document.createElement("span"); r.append(p, " ", x); li.append(a, r); ul.append(li);
+  });
+  $("cartEmpty").hidden = CART.length > 0; $("bBuy").disabled = !CART.length;
+  $("total").textContent = CART.length ? money(CART.reduce((t, c) => t + c.precio, 0)) : "—";
+}
+$("bAdd").addEventListener("click", () => {
+  if(pieSel){ const sc = CFG.sectores["campo-pie"]; CART.push({id: "pie-" + Date.now(), z: "campo-pie", label: sc.nombre, precio: sc.precio}); }
+  else if(selected >= 0){ const s = SEATS[selected], sc = CFG.sectores[s.z]; if(s.occ || inCart(s.id)) return;
+    CART.push({id: s.id, z: s.z, label: sc.nombre + " · Fila " + s.f + " · Asiento " + s.n, precio: sc.precio}); }
+  renderCart(); paint(); list(); showTicket(); $("buyMsg").textContent = "Demostración: no se cobra ni se reserva nada.";
+});
+$("bVer").addEventListener("click", () => {
+  if(pieSel && pie){ const c = pie.position; viewFrom({z: "campo-pie", p: [c.x, c.y, c.z]}); return; }
+  if(selected >= 0) viewFrom(SEATS[selected]);
+});
+$("bBuy").addEventListener("click", () => { $("buyMsg").textContent = CART.length + " entrada" + (CART.length > 1 ? "s" : "") + " por " + $("total").textContent + ". En la versión real acá sigue el pago de la ticketera."; });
+$("bGeneral").addEventListener("click", home);
+$("bModo").addEventListener("click", () => { CFG.campo.modo = CFG.campo.modo === "sillas" ? "pie" : "sillas"; CART = CART.filter(c => !c.z.startsWith("campo")); pieSel = false; renderCart(); rebuild(); });
+
+// ------------------------------------------------------------------ formulario de configuracion
+const FS = [["nombre","Nombre del show","text"],["gira","Gira o subtítulo","text"],["fecha","Fecha","date"],["hora","Hora","time"],["lugar","Lugar","text"],["moneda","Moneda (código, ej. ARS o USD)","text"]];
+const FC = [["filas","Filas de sillas","number",1,60,1],["porFila","Sillas por fila","number",2,80,1],["filasVip","Filas VIP (las primeras)","number",0,60,1],
+  ["distEscenario","Distancia al escenario (m)","number",1,15,.1],["sepFila","Separación entre filas (m)","number",.7,2,.05],["sepAsiento","Ancho de cada silla (m)","number",.45,1,.01],
+  ["pasillo","Pasillo central (m)","number",0,6,.1],["capacidadPie","Capacidad de pie (personas)","number",0,10000,10],
+  ["plateaFilas","De pie: filas de la platea chica del fondo","number",0,20,1],["plateaPorFila","De pie: sillas por fila de esa platea","number",2,60,1],
+  ["anguloBaja","Ángulo muerto de visión, platea baja y campo (°)","number",0,80,1],["anguloAlta","Ángulo muerto de visión, tribuna alta (°)","number",0,80,1]];
+function inp(lbl, type, val, on, a){ const l = document.createElement("label"); l.textContent = lbl; const i = document.createElement("input"); i.type = type; i.value = val;
+  if(a){ i.min = a[0]; i.max = a[1]; i.step = a[2]; } i.disabled = !canEdit; i.addEventListener("input", () => { on(i); dirty = true; $("saveSt").textContent = "Hay cambios sin guardar."; }); l.append(i); return l; }
+function fillForm(){
+  const fs = $("fShow"); fs.replaceChildren(...FS.map(([k, l, t]) => inp(l, t, CFG.show[k], i => { CFG.show[k] = k === "moneda" ? i.value.toUpperCase().trim() : i.value; header(); })));
+  const fc = $("fCampo"); fc.replaceChildren(...FC.map(([k, l, t, a, b, s]) => inp(l, t, CFG.campo[k], i => { const v = parseFloat(i.value); if(!isNaN(v)) CFG.campo[k] = Math.min(b, Math.max(a, v)); }, [a, b, s])));
+  for(const b of $("segModo").children){ b.setAttribute("aria-pressed", String(CFG.campo.modo === b.dataset.m)); b.disabled = !canEdit; }
+  const tb = $("fSec"); tb.replaceChildren();
+  for(const [z, desc] of ZONAS){
+    const sc = CFG.sectores[z], tr = document.createElement("tr");
+    const td = (el) => { const c = document.createElement("td"); c.append(el); return c; };
+    const d0 = document.createElement("span"); d0.textContent = desc;
+    const mk = (type, val, on, extra) => { const i = document.createElement("input"); i.type = type; if(type === "checkbox") i.checked = val; else i.value = val; Object.assign(i, extra || {});
+      i.disabled = !canEdit; i.addEventListener("input", () => { on(i); dirty = true; $("saveSt").textContent = "Hay cambios sin guardar."; }); i.setAttribute("aria-label", desc); return i; };
+    tr.append(td(d0), td(mk("text", sc.nombre, i => sc.nombre = i.value)), td(mk("number", sc.precio, i => sc.precio = Math.max(0, +i.value || 0), {min:0, step:500})),
+      td(mk("color", sc.color, i => sc.color = i.value)), td(mk("checkbox", sc.venta, i => sc.venta = i.checked)), td(mk("number", sc.ocup, i => sc.ocup = Math.min(100, Math.max(0, +i.value || 0)), {min:0, max:100, step:5})));
+    tb.append(tr);
+  }
+  $("bSave").disabled = $("bReset").disabled = !canEdit;
+}
+for(const b of $("segModo").children) b.addEventListener("click", () => { CFG.campo.modo = b.dataset.m; dirty = true; fillForm(); $("saveSt").textContent = "Hay cambios sin guardar."; });
+function renderWho(){ $("cfgWho").textContent = !canEdit ? "Podés ver la configuración, pero solo quien edita esta página puede cambiarla."
+  : store === "db" ? "Los cambios se guardan en esta página y los ve todo el que la abra." : "Los cambios se guardan solo en este navegador."; }
+$("bSave").addEventListener("click", async () => {
+  $("bSave").disabled = true; $("saveSt").textContent = "Guardando…";
+  try{
+    if(store === "db" && db){ await db.doc("config/main").set({cfg: clone(CFG), guardado: new Date().toISOString()}); }
+    else if(!localSave()) throw new Error("sin lugar para guardar");
+    dirty = false; $("saveSt").textContent = "Guardado. Ya se ve en Entradas."; CART = []; renderCart(); rebuild(); header();
+  }catch(e){ $("saveSt").textContent = "No se pudo guardar: " + (e.code || e.message) + "."; }
+  $("bSave").disabled = !canEdit;
+});
+$("bReset").addEventListener("click", () => { CFG = clone(EJEMPLO); dirty = true; fillForm(); header(); $("saveSt").textContent = "Valores de ejemplo cargados. Tocá Guardar para dejarlos."; });
+
+ready = true; renderWho(); renderCart(); rebuild(); route(); resize();
+}
+</script>
+</body>
+</html>
