@@ -241,13 +241,12 @@ function resize(){ const r = stageEl.getBoundingClientRect(); if(!r.width) retur
 new ResizeObserver(resize).observe(stageEl);
 
 const CAP = {x: 16.0, z: 17.8}, caps = [];
-// planta baja: lo de afuera de la platea se dibuja como un plano oscuro (piso casi negro, paredes cortadas en linea clara)
+// planta baja: lo de afuera de la platea se dibuja como la silueta lisa del edificio
 let MODEL = null;
 const PLAN = new THREE.MeshBasicMaterial({side: THREE.DoubleSide, toneMapped: false, clipIntersection: true,
   clippingPlanes: CLIPS.slice(1).map(p => p.clone().negate())});
-PLAN.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace("#include <dithering_fragment>",
-  "#include <dithering_fragment>\n gl_FragColor = gl_FrontFacing ? vec4(.085, .082, .095, 1.) : vec4(.80, .78, .82, 1.);"); };
-const CUTG = [new THREE.Plane(new THREE.Vector3(0, -1, 0), 4.2)];
+PLAN.color.set(0x2a2830);   // silueta del edificio: todo lo que esta entre +3 (arriba de la vereda) y +14 (losa y tribuna de arriba), un solo color, sin paredes
+const CUTG = [new THREE.Plane(new THREE.Vector3(0, -1, 0), 14.0), new THREE.Plane(new THREE.Vector3(0, 1, 0), -3.05)];
 function planPass(){
   PLAN.clippingPlanes.forEach((p, i) => p.constant = -CLIPS[i + 1].constant);
   const hid = scene.children.filter(o => o !== MODEL && o.visible); hid.forEach(o => o.visible = false);
