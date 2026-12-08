@@ -227,6 +227,7 @@ const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 800);
 renderer.localClippingEnabled = true;
 const CLIP = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6);   // corte horizontal: saca el anillo de arriba en planta baja
 // y una caja alrededor de la cancha y la platea baja: en planta baja no se ve lo de afuera (pasillos, fachada, torres, terreno)
+const BOX = {x: 18.2, z: 25.2};
 const CLIPS = [CLIP, new THREE.Plane(new THREE.Vector3(-1, 0, 0), 1e6), new THREE.Plane(new THREE.Vector3(1, 0, 0), 1e6),
                new THREE.Plane(new THREE.Vector3(0, 0, -1), 1e6), new THREE.Plane(new THREE.Vector3(0, 0, 1), 1e6)];
 const hemi = new THREE.HemisphereLight(0xffffff, 0x2a2026, 1.6); scene.add(hemi);
@@ -239,6 +240,22 @@ controls.enableDamping = true; controls.maxPolarAngle = 1.45; controls.minDistan
 function resize(){ const r = stageEl.getBoundingClientRect(); if(!r.width) return; renderer.setSize(r.width, r.height, false); cam.aspect = r.width / r.height; cam.updateProjectionMatrix(); }
 new ResizeObserver(resize).observe(stageEl);
 
+const CAP = {x: 16.0, z: 17.8}, caps = [];
+// planta baja: lo de afuera de la platea se dibuja como un plano oscuro (piso casi negro, paredes cortadas en linea clara)
+let MODEL = null;
+const PLAN = new THREE.MeshBasicMaterial({side: THREE.DoubleSide, toneMapped: false, clipIntersection: true,
+  clippingPlanes: CLIPS.slice(1).map(p => p.clone().negate())});
+PLAN.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace("#include <dithering_fragment>",
+  "#include <dithering_fragment>\n gl_FragColor = gl_FrontFacing ? vec4(.085, .082, .095, 1.) : vec4(.80, .78, .82, 1.);"); };
+const CUTG = [new THREE.Plane(new THREE.Vector3(0, -1, 0), 4.2)];
+function planPass(){
+  PLAN.clippingPlanes.forEach((p, i) => p.constant = -CLIPS[i + 1].constant);
+  const hid = scene.children.filter(o => o !== MODEL && o.visible); hid.forEach(o => o.visible = false);
+  const bg = scene.background, ac = renderer.autoClear; scene.background = null; renderer.autoClear = false;
+  scene.overrideMaterial = PLAN; renderer.clippingPlanes = CUTG; caps.forEach(c => c.visible = false);
+  renderer.render(scene, cam);
+  scene.overrideMaterial = null; renderer.clippingPlanes = []; renderer.autoClear = ac; scene.background = bg; hid.forEach(o => o.visible = true);
+}
 let DATA = null, roof = [], stagePt = new THREE.Vector3();
 async function getWithProgress(url, label){
   const r = await fetch(url); if(!r.ok) throw new Error(url);
@@ -255,14 +272,22 @@ try{
   const gltf = await new GLTFLoader().parseAsync(buf, "");
   gltf.scene.traverse(o => { if(o.isMesh){ if(/^techo/i.test(o.name) || /^techo/i.test(o.parent?.name || "")) roof.push(o);
     for(const m of [].concat(o.material)) m.clippingPlanes = CLIPS; } });   // en planta baja se corta todo lo que esta arriba de +6,35
-  scene.add(gltf.scene);
+  scene.add(gltf.scene); MODEL = gltf.scene;
+  // vista de arriba: el techo se saca, pero en las 4 esquinas (halls de escaleras) se deja, si no se ve el interior sin tapar
+  gltf.scene.updateMatrixWorld(true);
+  for(const o of roof.slice()) for(const sx of [-1, 1]) for(const sz of [-1, 1]){
+    const pl = [new THREE.Plane(new THREE.Vector3(sx, 0, 0), -CAP.x), new THREE.Plane(new THREE.Vector3(0, 0, sz), -CAP.z)];
+    const c = new THREE.Mesh(o.geometry, [].concat(o.material).map(m => { const k = m.clone(); k.clippingPlanes = pl; return k; }));
+    if(!Array.isArray(o.material)) c.material = c.material[0];
+    c.matrixAutoUpdate = false; c.matrix.copy(o.matrixWorld); c.matrixWorldNeedsUpdate = true; c.visible = false; scene.add(c); caps.push(c);
+  }
   stagePt.fromArray(DATA.escenario);
   cajaNegra(gltf.scene);
   $("load").remove();
 }catch(e){ $("load").textContent = "No se pudo cargar el estadio (" + e.message + ")."; }
 
-// ------------------------------------------------------------------ caja negra: el escenario cubierto con tela negra (costados, fondo,
-// techo, bambalina arriba del frente y faldon abajo), como se viste un escenario de Layher. Medidas sacadas del escenario del modelo.
+// ------------------------------------------------------------------ caja negra: telas negras a los costados del escenario,
+// patas a los lados de la boca y faldon abajo (sin techo ni fondo), como se viste un escenario de Layher. Medidas sacadas del escenario del modelo.
 function cajaNegra(root){
   const box = new THREE.Box3(); let any = false;
   root.traverse(o => { if(o.isMesh && /^Stage/i.test(o.name || o.parent?.name || "")){ box.expandByObject(o); any = true; } });
@@ -277,14 +302,11 @@ function cajaNegra(root){
   const cv = document.createElement("canvas"); cv.width = 256; cv.height = 4; const g = cv.getContext("2d");
   for(let x = 0; x < 256; x++){ const v = 10 + 9 * (0.5 + 0.5 * Math.sin(x / 256 * Math.PI * 2 * 6)) + 4 * Math.sin(x / 256 * Math.PI * 2 * 17); g.fillStyle = `rgb(${v|0},${v|0},${(v+2)|0})`; g.fillRect(x, 0, 1, 4); }
   const tex = new THREE.CanvasTexture(cv); tex.wrapS = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace;
-  const mat = (w) => { const t = tex.clone(); t.needsUpdate = true; t.repeat.set(Math.max(1, w / 3), 1); return new THREE.MeshStandardMaterial({map: t, roughness: .95, side: THREE.DoubleSide}); };
+  const mat = (w) => { const t = tex.clone(); t.needsUpdate = true; t.repeat.set(Math.max(1, w / 3), 1); return new THREE.MeshStandardMaterial({map: t, roughness: .95, side: THREE.DoubleSide, clippingPlanes: CLIPS}); };
   const floorY = DATA.cancha.y, top = SB.max.y + .3, H = top - floorY, grp = new THREE.Group(); grp.name = "caja negra";
   const add = (w, h, x, y, z, ry, rx) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat(w)); m.position.set(x, y, z); m.rotation.set(rx || 0, ry || 0, 0); grp.add(m); };
   add(D + .1, H, SB.min.x - .05, floorY + H / 2, SB.min.z + D / 2, Math.PI / 2);      // costado izquierdo
   add(D + .1, H, SB.max.x + .05, floorY + H / 2, SB.min.z + D / 2, Math.PI / 2);      // costado derecho
-  add(W + .2, H, xc, floorY + H / 2, SB.min.z - .05, 0);                              // fondo
-  add(W + .2, D + .1, xc, top, SB.min.z + D / 2, 0, Math.PI / 2);                     // techo
-  add(W + .2, 1.6, xc, top - .8, zf + .06, 0);                                       // bambalina del frente
   add(.9, H, SB.min.x + .45, floorY + H / 2, zf + .05, 0);                            // patas a los costados de la boca
   add(.9, H, SB.max.x - .45, floorY + H / 2, zf + .05, 0);
   add(W + .2, Math.max(.2, deckY - floorY), xc, floorY + (deckY - floorY) / 2, zf + .07, 0);   // faldon debajo del piso
@@ -380,6 +402,14 @@ function plateaChica(){
   }
   return out;
 }
+// troneras de la planta alta: ahi esta la entrada, no se para nadie. Son las columnas de escalones cortadas por el hueco
+// (tienen menos lugares que una columna entera): se sacan enteras, de arriba a abajo
+function sinTroneras(ts){
+  const col = t => t.z + "|" + (/[OE]$/.test(t.z) ? t.p[2] : t.p[0]).toFixed(2), n = {}, full = {};
+  for(const t of ts){ const k = col(t); n[k] = (n[k] || 0) + 1; }
+  for(const k in n){ const z = k.split("|")[0]; full[z] = Math.max(full[z] || 0, n[k]); }
+  return ts.filter(t => n[col(t)] >= full[t.z] * .85);
+}
 let pie = null, tiles = null, TILES = [], genSel = null, LEVEL = "baja";
 // tribuna alta: entrada general (sin butacas). Cada lugar de 0,50 m del escalon es un "lugar" de la capacidad; se pinta plano.
 const tileGeo = new THREE.BoxGeometry(.5, .04, .42);   // pegados: la bandeja se ve pintada entera, no como butacas
@@ -424,7 +454,7 @@ function rebuild(){
   const sillas = CFG.campo.modo === "sillas";
   const all = DATA.butacas.map(s => ({...s, z: s.z.replace(" ", "-")}));
   SEATS = all.filter(s => !s.z.startsWith("alta")).concat(sillas ? campoSeats() : []);   // campo de pie: solo de pie (sin platea)
-  TILES = all.filter(s => s.z.startsWith("alta"));
+  TILES = sinTroneras(all.filter(s => s.z.startsWith("alta")));
   mesh = new THREE.InstancedMesh(seatGeo, seatMat, SEATS.length);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0,1,0), one = new THREE.Vector3(1,1,1);
   SEATS.forEach((s, i) => {
@@ -440,7 +470,7 @@ function rebuild(){
     q.setFromAxisAngle(up, Math.atan2(-s.d[0], -s.d[1]));
     m.compose(new THREE.Vector3(s.p[0], s.p[1] - .43, s.p[2]), q, one); tiles.setMatrixAt(i, m);
   });
-  scene.add(mesh, tiles); paint();
+  scene.add(mesh, tiles);
   if(!sillas){ // campo de pie: una zona marcada en el piso
     const cz = DATA.cancha, zf = DATA.frente_escenario, dirZ = Math.sign(((cz.z[0]+cz.z[1])/2) - zf) || 1;
     const za = zf + dirZ * 1.5, zb = dirZ > 0 ? cz.z[1] - .5 : cz.z[0] + .5;   // hasta el fondo de la cancha
@@ -451,7 +481,7 @@ function rebuild(){
   }
   $("bModo").textContent = sillas ? "Campo con sillas" : "Campo de pie";
   PALCOS.forEach(pc => { const sc = CFG.sectores.palcos; pc.motivo = vision(pc); pc.venta = !!(sc && sc.venta) && !pc.motivo; pc.occ = !pc.venta || hash("palco-" + pc.id) * 100 < (sc ? sc.ocup : 0); pc.score = score(pc.p, "palcos"); });
-  selected = -1; genSel = null; palcoSel = -1; setSpot(null); showTicket(); list(); ledDraw(performance.now());
+  selected = -1; genSel = null; palcoSel = -1; setSpot(null); paint(); showTicket(); list(); ledDraw(performance.now());
 }
 function paint(){
   if(!mesh) return;
@@ -507,8 +537,8 @@ function flyTo(pos, tgt, seat, dur){
 // luces: L va de 0 (sala con luz, vista general) a 1 (sala a oscuras, escenario prendido, humo)
 function lights(now){
   L += (Lgoal - L) * .04;
-  hemi.intensity = 1.6 * (1 - L) + .025 * L; sun.intensity = 1.4 * (1 - L);
-  scene.fog.density = .022 * L;
+  hemi.intensity = 1.6 * (1 - L) + .32 * L; sun.intensity = 1.4 * (1 - L) + .12 * L;   // con el show: luz de sala tenue, se ve el lugar
+  scene.fog.density = .014 * L;
   SPOTS.forEach((s, i) => s.intensity = L * (s.isPointLight ? 60 : 420));
   if(LED.mesh){ LED.mesh.material.color.setScalar(.35 + .65 * L); if(L > .05 && now - LED.last > 120){ LED.last = now; ledDraw(now); } }
   BEAMS.forEach(b => { b.material.opacity = .16 * L; b.visible = L > .02;
@@ -529,16 +559,19 @@ function step(now){
     const e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,-1), dir), "YXZ");
     cam.rotation.set(Math.max(-1.2, Math.min(1.2, e.x + pitch)), e.y + yaw, 0, "YXZ");
   } else controls.update();
-  for(const o of roof) o.visible = cam.position.y < 15.5;
   const inSeat = !!(seatView || (fly && fly.seat));
   const cut = LEVEL === "baja" && !inSeat;                               // planta baja vista de arriba: sin el anillo de arriba ni lo de afuera
+  const roofOn = cam.position.y < 15.5;
+  for(const o of roof) o.visible = roofOn;
+  for(const o of caps) o.visible = !roofOn && !cut;                     // techo de las esquinas en la vista de arriba de planta alta
   CLIP.constant = cut ? 4.2 : 1e6;
-  CLIPS[1].constant = CLIPS[2].constant = cut ? 18.2 : 1e6; CLIPS[3].constant = CLIPS[4].constant = cut ? 25.2 : 1e6;
+  CLIPS[1].constant = CLIPS[2].constant = cut ? BOX.x : 1e6; CLIPS[3].constant = CLIPS[4].constant = cut ? BOX.z : 1e6;
   if(tiles) tiles.visible = LEVEL === "alta" || inSeat;
   palcoGrp.visible = LEVEL === "baja" && !inSeat;                       // la marca de los palcos es solo para la vista de arriba
   marker.visible = !!spot && !seatView;
   lights(now);
   renderer.render(scene, cam);
+  if(cut && MODEL) planPass();
   requestAnimationFrame(step);
 }
 requestAnimationFrame(step);
