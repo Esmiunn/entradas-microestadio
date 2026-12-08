@@ -227,7 +227,6 @@ const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 800);
 renderer.localClippingEnabled = true;
 const CLIP = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6);   // corte horizontal: saca el anillo de arriba en planta baja
 // y una caja alrededor de la cancha y la platea baja: en planta baja no se ve lo de afuera (pasillos, fachada, torres, terreno)
-const BOX = {x: 18.2, z: 25.2};
 const CLIPS = [CLIP, new THREE.Plane(new THREE.Vector3(-1, 0, 0), 1e6), new THREE.Plane(new THREE.Vector3(1, 0, 0), 1e6),
                new THREE.Plane(new THREE.Vector3(0, 0, -1), 1e6), new THREE.Plane(new THREE.Vector3(0, 0, 1), 1e6)];
 const hemi = new THREE.HemisphereLight(0xffffff, 0x2a2026, 1.6); scene.add(hemi);
@@ -240,18 +239,28 @@ controls.enableDamping = true; controls.maxPolarAngle = 1.45; controls.minDistan
 function resize(){ const r = stageEl.getBoundingClientRect(); if(!r.width) return; renderer.setSize(r.width, r.height, false); cam.aspect = r.width / r.height; cam.updateProjectionMatrix(); }
 new ResizeObserver(resize).observe(stageEl);
 
-const CAP = {x: 16.0, z: 17.8}, caps = [];
-// planta baja: lo de afuera de la platea se dibuja como la silueta lisa del edificio
+// vista de arriba: lo que esta afuera de la zona que se vende se dibuja como la silueta lisa del edificio (gris oscuro,
+// un solo color, sin paredes ni escaleras). Zona = union de dos rectangulos (|x|<A.x y |z|<A.y, o |x|<B.x y |z|<B.y).
+// Planta baja: la platea que rodea la cancha. Planta alta: la cruz de las 4 tribunas de arriba.
+const REG = {mode: {value: 0}, A: {value: new THREE.Vector2()}, B: {value: new THREE.Vector2()}};
+const ZONA = {baja: [[18.2, 25.2], [18.2, 25.2]], alta: [[24.2, 19.8], [14.8, 30.4]]};
+function regionize(mat, invert){
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uMode = REG.mode; sh.uniforms.uA = REG.A; sh.uniforms.uB = REG.B;
+    sh.vertexShader = "varying vec3 vWP;\n" + sh.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+    sh.fragmentShader = "varying vec3 vWP;\nuniform float uMode; uniform vec2 uA, uB;\n" + sh.fragmentShader.replace("void main() {",
+      "void main() {\n if(uMode > .5){ vec2 q = abs(vWP.xz); bool ins = (q.x < uA.x && q.y < uA.y) || (q.x < uB.x && q.y < uB.y); if(" + (invert ? "ins" : "!ins") + ") discard; }");
+  };
+  mat.customProgramCacheKey = () => invert ? "zonaFuera" : "zonaDentro";
+}
 let MODEL = null;
-const PLAN = new THREE.MeshBasicMaterial({side: THREE.DoubleSide, toneMapped: false, clipIntersection: true,
-  clippingPlanes: CLIPS.slice(1).map(p => p.clone().negate())});
-PLAN.color.set(0x2a2830);   // silueta del edificio: todo lo que esta entre +3 (arriba de la vereda) y +14 (losa y tribuna de arriba), un solo color, sin paredes
-const CUTG = [new THREE.Plane(new THREE.Vector3(0, -1, 0), 14.0), new THREE.Plane(new THREE.Vector3(0, 1, 0), -3.05)];
+const PLAN = new THREE.MeshBasicMaterial({side: THREE.DoubleSide, toneMapped: false, color: 0x2a2830});
+regionize(PLAN, true);
+const CUTG = [new THREE.Plane(new THREE.Vector3(0, -1, 0), 14.0), new THREE.Plane(new THREE.Vector3(0, 1, 0), -3.05)];   // entre la vereda y +14
 function planPass(){
-  PLAN.clippingPlanes.forEach((p, i) => p.constant = -CLIPS[i + 1].constant);
   const hid = scene.children.filter(o => o !== MODEL && o.visible); hid.forEach(o => o.visible = false);
   const bg = scene.background, ac = renderer.autoClear; scene.background = null; renderer.autoClear = false;
-  scene.overrideMaterial = PLAN; renderer.clippingPlanes = CUTG; caps.forEach(c => c.visible = false);
+  scene.overrideMaterial = PLAN; renderer.clippingPlanes = CUTG;
   renderer.render(scene, cam);
   scene.overrideMaterial = null; renderer.clippingPlanes = []; renderer.autoClear = ac; scene.background = bg; hid.forEach(o => o.visible = true);
 }
@@ -270,16 +279,8 @@ try{
   catch(e){ buf = await getWithProgress("/_blob/1999c2c85262ea5838450ce7517fc68d", "Cargando el estadio…"); }
   const gltf = await new GLTFLoader().parseAsync(buf, "");
   gltf.scene.traverse(o => { if(o.isMesh){ if(/^techo/i.test(o.name) || /^techo/i.test(o.parent?.name || "")) roof.push(o);
-    for(const m of [].concat(o.material)) m.clippingPlanes = CLIPS; } });   // en planta baja se corta todo lo que esta arriba de +6,35
+    for(const m of [].concat(o.material)){ m.clippingPlanes = CLIPS; regionize(m, false); } } });   // en planta baja se corta todo lo que esta arriba de +6,35
   scene.add(gltf.scene); MODEL = gltf.scene;
-  // vista de arriba: el techo se saca, pero en las 4 esquinas (halls de escaleras) se deja, si no se ve el interior sin tapar
-  gltf.scene.updateMatrixWorld(true);
-  for(const o of roof.slice()) for(const sx of [-1, 1]) for(const sz of [-1, 1]){
-    const pl = [new THREE.Plane(new THREE.Vector3(sx, 0, 0), -CAP.x), new THREE.Plane(new THREE.Vector3(0, 0, sz), -CAP.z)];
-    const c = new THREE.Mesh(o.geometry, [].concat(o.material).map(m => { const k = m.clone(); k.clippingPlanes = pl; return k; }));
-    if(!Array.isArray(o.material)) c.material = c.material[0];
-    c.matrixAutoUpdate = false; c.matrix.copy(o.matrixWorld); c.matrixWorldNeedsUpdate = true; c.visible = false; scene.add(c); caps.push(c);
-  }
   stagePt.fromArray(DATA.escenario);
   cajaNegra(gltf.scene);
   $("load").remove();
@@ -562,15 +563,15 @@ function step(now){
   const cut = LEVEL === "baja" && !inSeat;                               // planta baja vista de arriba: sin el anillo de arriba ni lo de afuera
   const roofOn = cam.position.y < 15.5;
   for(const o of roof) o.visible = roofOn;
-  for(const o of caps) o.visible = !roofOn && !cut;                     // techo de las esquinas en la vista de arriba de planta alta
   CLIP.constant = cut ? 4.2 : 1e6;
-  CLIPS[1].constant = CLIPS[2].constant = cut ? BOX.x : 1e6; CLIPS[3].constant = CLIPS[4].constant = cut ? BOX.z : 1e6;
+  const zona = cut ? "baja" : (LEVEL === "alta" && !inSeat && !roofOn) ? "alta" : null;   // vista de arriba: lo de afuera, silueta
+  REG.mode.value = zona ? 1 : 0; if(zona){ REG.A.value.fromArray(ZONA[zona][0]); REG.B.value.fromArray(ZONA[zona][1]); }
   if(tiles) tiles.visible = LEVEL === "alta" || inSeat;
   palcoGrp.visible = LEVEL === "baja" && !inSeat;                       // la marca de los palcos es solo para la vista de arriba
   marker.visible = !!spot && !seatView;
   lights(now);
   renderer.render(scene, cam);
-  if(cut && MODEL) planPass();
+  if(zona && MODEL) planPass();
   requestAnimationFrame(step);
 }
 requestAnimationFrame(step);
